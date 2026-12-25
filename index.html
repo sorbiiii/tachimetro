@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<title>Tachimetro</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:search" content="Tachimetro GPS che mostra la velocità attuale in km/h o mph usando il GPS del telefono, con un quadrante circolare stile sportivo minimale e font di sistema Apple. Mostra anche velocità massima raggiunta e precisione del segnale GPS. Simile a un contachilometri digitale per auto o moto.">
+<style>
+  :root{
+    --bg:#000000;
+    --surface:#111113;
+    --ring-track:#2a2a2e;
+    --accent:#ff3b30;
+    --accent-glow:rgba(255,59,48,0.35);
+    --text:#f5f5f7;
+    --text-dim:#8e8e93;
+    --green:#30d158;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light){
+    :root:not([data-theme="dark"]){
+      --bg:#f2f2f7;
+      --surface:#ffffff;
+      --ring-track:#e5e5ea;
+      --text:#1c1c1e;
+      --text-dim:#6e6e73;
+    }
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    height:100%;
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
+    overflow:hidden;
+    -webkit-user-select:none;
+    user-select:none;
+  }
+  :root{
+    padding-top: env(safe-area-inset-top,0px);
+    padding-bottom: env(safe-area-inset-bottom,0px);
+  }
+  .app{
+    height:100%;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:space-between;
+    padding:24px 20px calc(24px + env(safe-area-inset-bottom,0px));
+  }
+  .topbar{
+    width:100%;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding-top:4px;
+  }
+  .unit-toggle{
+    display:flex;
+    background:var(--surface);
+    border-radius:20px;
+    padding:4px;
+    gap:2px;
+    border:1px solid rgba(255,255,255,0.08);
+  }
+  .unit-toggle button{
+    border:none;
+    background:transparent;
+    color:var(--text-dim);
+    font-family:inherit;
+    font-size:13px;
+    font-weight:600;
+    padding:7px 14px;
+    border-radius:16px;
+    transition:all .2s ease;
+  }
+  .unit-toggle button.active{
+    background:var(--accent);
+    color:#fff;
+  }
+  .status{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    font-size:12px;
+    color:var(--text-dim);
+    font-weight:500;
+  }
+  .dot{
+    width:8px;height:8px;border-radius:50%;
+    background:var(--text-dim);
+    transition:background .3s ease;
+  }
+  .dot.ok{background:var(--green); box-shadow:0 0 6px var(--green);}
+  .dot.bad{background:var(--accent); box-shadow:0 0 6px var(--accent);}
+
+  .gauge-wrap{
+    position:relative;
+    width:min(82vw, 340px);
+    height:min(82vw, 340px);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+  }
+  svg{width:100%;height:100%;transform:rotate(-90deg);}
+  .track{
+    fill:none;
+    stroke:var(--ring-track);
+    stroke-width:14;
+    stroke-linecap:round;
+  }
+  .fill{
+    fill:none;
+    stroke:var(--accent);
+    stroke-width:14;
+    stroke-linecap:round;
+    filter:drop-shadow(0 0 10px var(--accent-glow));
+    transition:stroke-dashoffset .35s cubic-bezier(.4,0,.2,1);
+  }
+  .center{
+    position:absolute;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:4px;
+  }
+  .speed{
+    font-size:min(20vw, 84px);
+    font-weight:700;
+    letter-spacing:-2px;
+    font-variant-numeric:tabular-nums;
+    line-height:1;
+  }
+  .unit-label{
+    font-size:16px;
+    font-weight:600;
+    color:var(--text-dim);
+    letter-spacing:1px;
+    text-transform:uppercase;
+  }
+  .accuracy{
+    margin-top:10px;
+    font-size:12px;
+    color:var(--text-dim);
+    font-weight:500;
+  }
+
+  .stats{
+    width:100%;
+    display:flex;
+    gap:12px;
+  }
+  .stat-card{
+    flex:1;
+    background:var(--surface);
+    border-radius:18px;
+    padding:14px 16px;
+    border:1px solid rgba(255,255,255,0.08);
+  }
+  .stat-label{
+    font-size:11px;
+    font-weight:600;
+    color:var(--text-dim);
+    text-transform:uppercase;
+    letter-spacing:0.5px;
+    margin-bottom:4px;
+  }
+  .stat-value{
+    font-size:22px;
+    font-weight:700;
+    font-variant-numeric:tabular-nums;
+  }
+  .reset-btn{
+    background:none;
+    border:none;
+    color:var(--accent);
+    font-family:inherit;
+    font-size:13px;
+    font-weight:600;
+    margin-top:6px;
+    padding:0;
+  }
+
+  .permission-overlay{
+    position:fixed;
+    inset:0;
+    background:var(--bg);
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:20px;
+    padding:40px;
+    text-align:center;
+    z-index:10;
+  }
+  .permission-overlay h2{
+    font-size:22px;
+    font-weight:700;
+    margin:0;
+  }
+  .permission-overlay p{
+    color:var(--text-dim);
+    font-size:14px;
+    max-width:280px;
+    margin:0;
+    line-height:1.4;
+  }
+  .permission-overlay button{
+    background:var(--accent);
+    color:#fff;
+    border:none;
+    font-family:inherit;
+    font-size:16px;
+    font-weight:600;
+    padding:14px 32px;
+    border-radius:28px;
+    margin-top:8px;
+  }
+  .hidden{display:none !important;}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="topbar">
+    <div></div>
+    <div class="status">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">In attesa</span>
+    </div>
+  </div>
+
+  <div class="gauge-wrap">
+    <svg viewBox="0 0 200 200">
+      <circle class="track" cx="100" cy="100" r="85" stroke-dasharray="400.6" stroke-dashoffset="100.15"/>
+      <circle class="fill" id="fillRing" cx="100" cy="100" r="85" stroke-dasharray="400.6" stroke-dashoffset="400.6"/>
+    </svg>
+    <div class="center">
+      <div class="speed" id="speedValue">0</div>
+      <div class="unit-label" id="unitLabel">km/h</div>
+      <div class="accuracy" id="accuracyText">—</div>
+    </div>
+  </div>
+
+</div>
+
+<div class="permission-overlay" id="permOverlay">
+  <h2>Tachimetro GPS</h2>
+  <p>Consenti l'accesso alla posizione per misurare la velocità in tempo reale.</p>
+  <button id="startBtn">Avvia</button>
+</div>
+
+<script>
+(function(){
+  const unit = 'kmh';
+  let watchId = null;
+
+  const speedValue = document.getElementById('speedValue');
+  const unitLabel = document.getElementById('unitLabel');
+  const accuracyText = document.getElementById('accuracyText');
+  const fillRing = document.getElementById('fillRing');
+  const statusDot = document.getElementById('statusDot');
+  const statusText = document.getElementById('statusText');
+  const permOverlay = document.getElementById('permOverlay');
+  const startBtn = document.getElementById('startBtn');
+
+  const CIRC = 400.6;
+  const MAX_SCALE_KMH = 200; // gauge full scale
+
+  function convert(kmh){
+    return unit === 'kmh' ? kmh : kmh * 0.621371;
+  }
+
+  unitLabel.textContent = unit;
+
+  function render(kmh){
+    const displaySpeed = convert(kmh);
+    speedValue.textContent = Math.round(displaySpeed);
+
+    const scale = unit==='kmh' ? MAX_SCALE_KMH : MAX_SCALE_KMH*0.621371;
+    const pct = Math.max(0, Math.min(1, displaySpeed/scale));
+    fillRing.style.strokeDashoffset = (CIRC - pct*CIRC) + '';
+  }
+
+  function onPosition(pos){
+    statusDot.className = 'dot ok';
+    statusText.textContent = 'GPS attivo';
+    let speedMs = pos.coords.speed; // m/s or null
+    let kmh;
+    if(speedMs === null || speedMs === undefined || isNaN(speedMs)){
+      kmh = 0;
+    } else {
+      kmh = speedMs * 3.6;
+    }
+    const acc = pos.coords.accuracy;
+    accuracyText.textContent = acc ? ('±' + Math.round(acc) + ' m') : '—';
+    render(kmh);
+  }
+
+  function onError(err){
+    statusDot.className = 'dot bad';
+    if(err.code === 1){
+      statusText.textContent = 'Accedi a Impostazioni per consentire';
+    } else if(err.code === 2){
+      statusText.textContent = 'Posizione non disponibile';
+    } else {
+      statusText.textContent = 'Segnale debole';
+    }
+  }
+
+  function startTracking(){
+    if(!('geolocation' in navigator)){
+      statusText.textContent = 'GPS non supportato';
+      statusDot.className = 'dot bad';
+      return;
+    }
+    permOverlay.classList.add('hidden');
+    statusText.textContent = 'Ricerca segnale…';
+    watchId = navigator.geolocation.watchPosition(onPosition, onError, {
+      enableHighAccuracy: true,
+      maximumAge: 500,
+      timeout: 10000
+    });
+  }
+
+  startBtn.addEventListener('click', startTracking);
+  render(0);
+})();
+</script>
+</body>
+</html>
