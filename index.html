@@ -256,6 +256,8 @@
 (function(){
   const unit = 'kmh';
   let watchId = null;
+  let lastPos = null;
+  let smoothedKmh = 0;
 
   const speedValue = document.getElementById('speedValue');
   const unitLabel = document.getElementById('unitLabel');
@@ -287,16 +289,48 @@
   function onPosition(pos){
     statusDot.className = 'dot ok';
     statusText.textContent = 'GPS attivo';
-    let speedMs = pos.coords.speed; // m/s or null
-    let kmh;
-    if(speedMs === null || speedMs === undefined || isNaN(speedMs)){
-      kmh = 0;
-    } else {
-      kmh = speedMs * 3.6;
-    }
+    const now = pos.timestamp;
     const acc = pos.coords.accuracy;
-    accuracyText.textContent = acc ? ('±' + Math.round(acc) + ' m') : '—';
-    render(kmh);
+    let kmh;
+    let nativeSpeed = pos.coords.speed;
+
+    if(nativeSpeed !== null && nativeSpeed !== undefined && !isNaN(nativeSpeed)){
+      kmh = nativeSpeed * 3.6;
+    } else if(lastPos){
+      const dt = (now - lastPos.timestamp) / 1000;
+      if(dt > 0.2){
+        const dist = haversine(lastPos.lat, lastPos.lon, pos.coords.latitude, pos.coords.longitude);
+        kmh = (dist / dt) * 3.6;
+      } else {
+        kmh = smoothedKmh;
+      }
+    } else {
+      kmh = 0;
+    }
+
+    // ignora letture troppo imprecise per evitare scatti
+    if(acc && acc > 30){
+      accuracyText.textContent = '±' + Math.round(acc) + ' m — segnale debole';
+    } else {
+      accuracyText.textContent = acc ? ('±' + Math.round(acc) + ' m') : '—';
+      // media mobile esponenziale per ridurre il rumore GPS mantenendo reattività
+      const alpha = kmh > smoothedKmh ? 0.5 : 0.3;
+      smoothedKmh = smoothedKmh + alpha * (kmh - smoothedKmh);
+      if(smoothedKmh < 1) smoothedKmh = Math.max(0, smoothedKmh);
+    }
+
+    lastPos = { lat: pos.coords.latitude, lon: pos.coords.longitude, timestamp: now };
+    render(smoothedKmh);
+  }
+
+  function haversine(lat1, lon1, lat2, lon2){
+    const R = 6371000;
+    const toRad = d => d * Math.PI/180;
+    const dLat = toRad(lat2-lat1);
+    const dLon = toRad(lon2-lon1);
+    const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+    const c = 2*Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    return R * c;
   }
 
   function onError(err){
@@ -320,8 +354,8 @@
     statusText.textContent = 'Ricerca segnale…';
     watchId = navigator.geolocation.watchPosition(onPosition, onError, {
       enableHighAccuracy: true,
-      maximumAge: 500,
-      timeout: 10000
+      maximumAge: 0,
+      timeout: 15000
     });
   }
 
@@ -329,7 +363,8 @@
   render(0);
 
   const mirrorBtn = document.getElementById('mirrorBtn');
-  let mirrored = false;
+  let mirrored = true;
+  document.getElementById('app').style.transform = 'scaleX(-1)';
   mirrorBtn.addEventListener('click', ()=>{
     mirrored = !mirrored;
     document.getElementById('app').style.transform = mirrored ? 'scaleX(-1)' : 'none';
