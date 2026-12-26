@@ -73,33 +73,12 @@
     max-width:230px;
     max-height:230px;
   }
-  .nav-shaft{
-    fill:none;
-    stroke:var(--accent);
-    stroke-width:18;
-    stroke-linecap:round;
-    stroke-linejoin:round;
+  .nav-icon{
+    filter:url(#navTint);
+  }
+  .nav-panel #navSvg{
+    overflow:visible;
     filter:drop-shadow(0 0 14px var(--accent-glow));
-  }
-  .nav-ring{
-    fill:none;
-    stroke:var(--accent);
-    stroke-width:7;
-    opacity:0.3;
-  }
-  .nav-ring-arc{
-    fill:none;
-    stroke:var(--accent);
-    stroke-width:9;
-    stroke-linecap:round;
-    filter:drop-shadow(0 0 14px var(--accent-glow));
-  }
-  .nav-tick{
-    fill:none;
-    stroke:var(--accent);
-    stroke-width:10;
-    stroke-linecap:round;
-    opacity:0.3;
   }
   .exit-label{
     font-size:min(2.6vw,3.1vh);
@@ -279,10 +258,11 @@
     <div class="nav-panel">
       <div class="exit-label hidden" id="navExitLabel"></div>
       <svg id="navSvg" viewBox="0 0 200 200">
-        <circle class="nav-ring hidden" id="navRing" cx="100" cy="110" r="38"/>
-        <path class="nav-ring-arc hidden" id="navRingArc" d=""/>
-        <path class="nav-tick hidden" id="navTick" d=""/>
-        <path class="nav-shaft" id="navShaft" d=""/>
+        <!-- Colora le icone con --accent: il bianco diventa rosso, il grigio rosso scuro -->
+        <filter id="navTint" color-interpolation-filters="sRGB">
+          <feColorMatrix type="matrix" values="0.482 0 0 0 0  0 0.090 0 0 0  0 0 0.078 0 0  0 0 0 1 0"/>
+        </filter>
+        <image class="nav-icon" id="navIcon" href="icons/svg/straight.svg" x="0" y="0" width="200" height="200"/>
       </svg>
       <div class="nav-meters hidden" id="navMeters">—</div>
       <div class="preview-label hidden" id="previewLabel"></div>
@@ -320,137 +300,35 @@
   const mirrorBtn = document.getElementById('mirrorBtn');
   const app = document.getElementById('app');
   const directionsBtn = document.getElementById('directionsBtn');
-  const navShaft = document.getElementById('navShaft');
-  const navRing = document.getElementById('navRing');
-  const navRingArc = document.getElementById('navRingArc');
-  const navTick = document.getElementById('navTick');
+  const navIcon = document.getElementById('navIcon');
+  const navPanelEl = document.querySelector('.nav-panel');
   const navExitLabel = document.getElementById('navExitLabel');
   const previewBtn = document.getElementById('previewBtn');
   const previewLabel = document.getElementById('previewLabel');
 
-  // --- Frecce di direzione: stile a chevron angolare come nelle icone fornite ---
-  const maneuverShapes = {
-    straight:     "M100,178 L100,60 M72,90 L100,56 L128,90",
-    slight_left:  "M118,178 C118,132 104,96 80,70 M56,92 L80,58 L100,84",
-    slight_right: "M82,178 C82,132 96,96 120,70 M144,92 L120,58 L100,84",
-    left:         "M100,178 L100,112 Q100,78 68,78 L34,78 M58,52 L28,78 L58,104",
-    right:        "M100,178 L100,112 Q100,78 132,78 L166,78 M142,52 L172,78 L142,104"
-  };
-
-  function tickForStraight(){
-    return `M74,148 L126,148`;
-  }
-  function tickForSlightLeft(){
-    return `M104,168 L120,180`;
-  }
-  function tickForSlightRight(){
-    return `M96,168 L80,180`;
-  }
-
-  function dirForAngle(deg){
-    const rad = deg * Math.PI / 180;
-    return { x: Math.sin(rad), y: -Math.cos(rad) };
-  }
-
-  const CENTER = { x: 100, y: 112 };
-  const START = { x: 100, y: 186 };
-  const HEAD_LEN = 22, HEAD_W = 14;
-
-  function chevronAt(tip, dir){
-    const back = { x: tip.x - HEAD_LEN * dir.x, y: tip.y - HEAD_LEN * dir.y };
-    const perp = { x: -dir.y, y: dir.x };
-    const left = { x: back.x + HEAD_W * perp.x, y: back.y + HEAD_W * perp.y };
-    const right = { x: back.x - HEAD_W * perp.x, y: back.y - HEAD_W * perp.y };
-    return `M${left.x.toFixed(1)},${left.y.toFixed(1)} L${tip.x.toFixed(1)},${tip.y.toFixed(1)} L${right.x.toFixed(1)},${right.y.toFixed(1)}`;
-  }
-
-  const maneuverOrder = ['straight','slight_left','left','slight_right','right','roundabout_straight','roundabout1','roundabout2','roundabout3','roundabout4','roundabout5'];
+  // --- Icone di direzione: file in icons/svg/ (nome file = tipo di manovra) ---
   const maneuverLabels = {
-    straight:'dritto', slight_left:'sinistra leggera', left:'sinistra', 
-    slight_right:'destra leggera', right:'destra',
-    roundabout_straight:'rotonda, continua dritto',
-    roundabout1:'rotonda 1ª uscita', roundabout2:'rotonda 2ª uscita', roundabout3:'rotonda 3ª uscita',
-    roundabout4:'rotonda 4ª uscita', roundabout5:'rotonda 5ª uscita'
+    'straight':'dritto',
+    'slight-left':'sinistra leggera', 'slight-right':'destra leggera',
+    'turn-left':'sinistra', 'turn-right':'destra',
+    'sharp-left':'sinistra stretta', 'sharp-right':'destra stretta',
+    'u-turn-left':'inversione a sinistra', 'u-turn-right':'inversione a destra',
+    'fork-left':'bivio, tieni la sinistra', 'fork-right':'bivio, tieni la destra',
+    'merge-left':'immissione a sinistra', 'merge-right':'immissione a destra',
+    'roundabout-straight':'rotonda, continua dritto',
+    'roundabout-left':'rotonda, a sinistra', 'roundabout-right':'rotonda, a destra',
+    'roundabout-uturn':'rotonda, torna indietro',
+    'arrive':'arrivo', 'arrive-left':'arrivo a sinistra', 'arrive-right':'arrivo a destra'
   };
+  const maneuverOrder = Object.keys(maneuverLabels);
+  const iconUrl = kind => 'icons/svg/' + kind + '.svg';
+  maneuverOrder.forEach(kind => { new Image().src = iconUrl(kind); }); // precarica
 
-  function roundaboutArrow(exitNum){
-    const R = 38;
-    const entryAngle = 180;
-    const exitAngle = entryAngle + 55 * exitNum;
-    const entryDir = dirForAngle(entryAngle);
-    const exitDir = dirForAngle(exitAngle);
-    const entryEdge = { x: CENTER.x + R * entryDir.x, y: CENTER.y + R * entryDir.y };
-    const exitEdge = { x: CENTER.x + R * exitDir.x, y: CENTER.y + R * exitDir.y };
-    const tip = { x: exitEdge.x + (HEAD_LEN + 20) * exitDir.x, y: exitEdge.y + (HEAD_LEN + 20) * exitDir.y };
-    const backShaft = { x: tip.x - (HEAD_LEN*0.6) * exitDir.x, y: tip.y - (HEAD_LEN*0.6) * exitDir.y };
-    const exitLine = `M${exitEdge.x.toFixed(1)},${exitEdge.y.toFixed(1)} L${backShaft.x.toFixed(1)},${backShaft.y.toFixed(1)}`;
-    const shaft = exitLine + ' ' + chevronAt(tip, exitDir);
-    const sweepDeg = 55 * exitNum;
-    const largeArc = sweepDeg > 180 ? 1 : 0;
-    const arc = `M${entryEdge.x.toFixed(1)},${entryEdge.y.toFixed(1)} A${R},${R} 0 ${largeArc} 1 ${exitEdge.x.toFixed(1)},${exitEdge.y.toFixed(1)}`;
-    const stubDir = dirForAngle(0);
-    const stubStart = { x: CENTER.x + R * stubDir.x, y: CENTER.y + R * stubDir.y };
-    const stubEnd = { x: CENTER.x + (R+16) * stubDir.x, y: CENTER.y + (R+16) * stubDir.y };
-    const tick = `M${START.x},${START.y} L${entryEdge.x.toFixed(1)},${entryEdge.y.toFixed(1)} M${stubStart.x.toFixed(1)},${stubStart.y.toFixed(1)} L${stubEnd.x.toFixed(1)},${stubEnd.y.toFixed(1)}`;
-    return { shaft, arc, tick };
+  function setManeuverShape(kind, exitNum){
+    if(navIcon.getAttribute('href') !== iconUrl(kind)) navIcon.setAttribute('href', iconUrl(kind));
+    navExitLabel.textContent = exitNum ? exitNum + 'ª uscita' : '';
+    navExitLabel.classList.toggle('hidden', !exitNum);
   }
-
-  function roundaboutStraight(){
-    const R = 38;
-    const entryDir = dirForAngle(180);
-    const exitDir = dirForAngle(0);
-    const entryEdge = { x: CENTER.x + R * entryDir.x, y: CENTER.y + R * entryDir.y };
-    const exitEdge = { x: CENTER.x + R * exitDir.x, y: CENTER.y + R * exitDir.y };
-    const tip = { x: exitEdge.x + (HEAD_LEN + 20) * exitDir.x, y: exitEdge.y + (HEAD_LEN + 20) * exitDir.y };
-    const backShaft = { x: tip.x - (HEAD_LEN*0.6) * exitDir.x, y: tip.y - (HEAD_LEN*0.6) * exitDir.y };
-    const exitLine = `M${exitEdge.x.toFixed(1)},${exitEdge.y.toFixed(1)} L${backShaft.x.toFixed(1)},${backShaft.y.toFixed(1)}`;
-    const shaft = exitLine + ' ' + chevronAt(tip, exitDir);
-    const arc = `M${entryEdge.x.toFixed(1)},${entryEdge.y.toFixed(1)} A${R},${R} 0 0 1 ${exitEdge.x.toFixed(1)},${exitEdge.y.toFixed(1)}`;
-    const tick = `M${START.x},${START.y} L${entryEdge.x.toFixed(1)},${entryEdge.y.toFixed(1)}`;
-    return { shaft, arc, tick };
-  }
-
-  function setManeuverShape(kind){
-    if(kind === 'roundabout_straight'){
-      navRing.classList.remove('hidden');
-      navRingArc.classList.remove('hidden');
-      navExitLabel.classList.add('hidden');
-      const r = roundaboutStraight();
-      navRingArc.setAttribute('d', r.arc);
-      navTick.setAttribute('d', r.tick);
-      navTick.classList.remove('hidden');
-      navShaft.setAttribute('d', r.shaft);
-    } else if(kind && kind.indexOf('roundabout') === 0){
-      const exitNum = parseInt(kind.replace('roundabout',''), 10) || 3;
-      navRing.classList.remove('hidden');
-      navRingArc.classList.remove('hidden');
-      navExitLabel.textContent = exitNum + 'ª uscita';
-      navExitLabel.classList.remove('hidden');
-      const r = roundaboutArrow(exitNum);
-      navRingArc.setAttribute('d', r.arc);
-      navTick.setAttribute('d', r.tick);
-      navTick.classList.remove('hidden');
-      navShaft.setAttribute('d', r.shaft);
-    } else {
-      navRing.classList.add('hidden');
-      navRingArc.classList.add('hidden');
-      navExitLabel.classList.add('hidden');
-      if(kind === 'straight'){
-        navTick.setAttribute('d', tickForStraight());
-        navTick.classList.remove('hidden');
-      } else if(kind === 'slight_left'){
-        navTick.setAttribute('d', tickForSlightLeft());
-        navTick.classList.remove('hidden');
-      } else if(kind === 'slight_right'){
-        navTick.setAttribute('d', tickForSlightRight());
-        navTick.classList.remove('hidden');
-      } else {
-        navTick.classList.add('hidden');
-      }
-      navShaft.setAttribute('d', maneuverShapes[kind] || maneuverShapes.straight);
-    }
-  }
-  setManeuverShape('straight');
 
   // --- Anteprima di tutte le frecce (nessun GPS richiesto) ---
   let previewIndex = -1;
@@ -551,28 +429,31 @@
   });
 
   // --- Navigazione: geocodifica (Nominatim) + instradamento (OSRM) ---
-  let routeSteps = []; // [{location:[lon,lat], maneuverKind:'left'|'right'|'straight'|'uturn'}]
+  let routeSteps = []; // [{lat, lon, kind, exitNum}]
   let stepIndex = 0;
   let navActive = false;
 
   function mapManeuver(step){
     const type = step.maneuver.type;
     const modifier = step.maneuver.modifier || '';
-    if(type === 'arrive') return null;
-    if(type === 'roundabout' || type === 'rotary'){
-      if(modifier === 'straight') return 'roundabout_straight';
-      let exitNum = step.maneuver.exit || 1;
-      if(exitNum > 5) exitNum = 5;
-      return 'roundabout' + exitNum;
-    }
-    if(/uturn/.test(modifier)) return 'left';
-    if(modifier === 'sharp left') return 'left';
-    if(modifier === 'sharp right') return 'right';
-    if(modifier === 'slight left') return 'slight_left';
-    if(modifier === 'slight right') return 'slight_right';
-    if(/left/.test(modifier)) return 'left';
-    if(/right/.test(modifier)) return 'right';
+    const side = /left/.test(modifier) ? 'left' : (/right/.test(modifier) ? 'right' : '');
+    if(type === 'arrive') return side ? 'arrive-' + side : 'arrive';
+    if(modifier === 'uturn') return step.driving_side === 'left' ? 'u-turn-right' : 'u-turn-left';
+    if(type === 'fork' && side) return 'fork-' + side;
+    if(type === 'merge' && side) return 'merge-' + side;
+    if(modifier === 'sharp left' || modifier === 'sharp right') return 'sharp-' + side;
+    if(modifier === 'slight left' || modifier === 'slight right') return 'slight-' + side;
+    if(side) return 'turn-' + side;
     return 'straight';
+  }
+
+  // Direzione in rotonda: confronta la rotta in ingresso con quella in uscita
+  function mapRoundabout(enter, exit){
+    const out = (exit || enter).maneuver.bearing_after;
+    const delta = ((out - enter.maneuver.bearing_before + 540) % 360) - 180;
+    if(Math.abs(delta) < 45) return 'roundabout-straight';
+    if(Math.abs(delta) > 150) return 'roundabout-uturn';
+    return delta > 0 ? 'roundabout-right' : 'roundabout-left';
   }
 
   async function geocode(address){
@@ -594,15 +475,26 @@
     const legs = data.routes[0].legs;
     const steps = [];
     legs.forEach(leg=>{
-      leg.steps.forEach(step=>{
-        const kind = mapManeuver(step);
-        if(kind){
-          steps.push({
-            lat: step.maneuver.location[1],
-            lon: step.maneuver.location[0],
-            kind: kind
-          });
+      let roundabout = null; // indicazione della rotonda in corso
+      leg.steps.forEach((step, i)=>{
+        const type = step.maneuver.type;
+        let kind, exitNum;
+        if(type === 'roundabout' || type === 'rotary'){
+          const exit = leg.steps.slice(i+1).find(s => /^exit (roundabout|rotary)$/.test(s.maneuver.type));
+          kind = mapRoundabout(step, exit);
+          exitNum = step.maneuver.exit;
+          roundabout = { kind, exitNum };
+        } else if(/^exit (roundabout|rotary)$/.test(type) && roundabout){
+          ({ kind, exitNum } = roundabout);
+          roundabout = null;
+        } else {
+          kind = mapManeuver(step);
         }
+        steps.push({
+          lat: step.maneuver.location[1],
+          lon: step.maneuver.location[0],
+          kind, exitNum
+        });
       });
     });
     return steps;
@@ -661,11 +553,11 @@
     }
     if(dist < 20 && stepIndex === routeSteps.length - 1){
       navMeters.textContent = 'arrivo';
-      setManeuverShape('straight');
+      setManeuverShape(step.kind);
       return;
     }
 
-    setManeuverShape(step.kind);
+    setManeuverShape(step.kind, step.exitNum);
     const m = Math.round(dist);
     navMeters.textContent = (m < 150 ? m : Math.round(m/10)*10) + ' m';
   }
