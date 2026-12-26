@@ -244,7 +244,6 @@
   <div class="app" id="app">
     <div class="status">
       <span class="dot" id="statusDot"></span>
-      <span id="statusText">In attesa</span>
     </div>
     <button class="mirror-btn" id="mirrorBtn">⇋</button>
     <button class="directions-btn" id="directionsBtn">📍</button>
@@ -331,7 +330,6 @@
 
   function onPosition(pos){
     statusDot.className = 'dot ok';
-    statusText.textContent = 'GPS attivo';
     const now = pos.timestamp;
     const acc = pos.coords.accuracy;
     currentCoords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
@@ -368,13 +366,6 @@
 
   function onError(err){
     statusDot.className = 'dot bad';
-    if(err.code === 1){
-      statusText.textContent = 'Accedi a Impostazioni per consentire';
-    } else if(err.code === 2){
-      statusText.textContent = 'Posizione non disponibile';
-    } else {
-      statusText.textContent = 'Segnale debole';
-    }
   }
 
   function startTracking(){
@@ -386,7 +377,6 @@
     permOverlay.classList.add('hidden');
     addressOverlay.classList.remove('hidden');
     addressInput.focus();
-    statusText.textContent = 'Ricerca segnale…';
     watchId = navigator.geolocation.watchPosition(onPosition, onError, {
       enableHighAccuracy: true,
       maximumAge: 0,
