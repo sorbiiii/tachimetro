@@ -341,7 +341,15 @@
     previewLabel.textContent = maneuverLabels[kind];
     previewLabel.classList.remove('hidden');
     navIdleHint.classList.add('hidden');
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(()=>{
+      previewActive = false;
+      previewLabel.classList.add('hidden');
+      if(navActive) updateNavigation();
+      else { setManeuverShape('straight'); navIdleHint.classList.remove('hidden'); }
+    }, 4000);
   });
+  let previewTimer;
 
   // --- Specchio ---
   let mirrored = true;
@@ -366,44 +374,55 @@
     return R * c;
   }
 
+  let lastFixAt = 0;     // ora (locale) dell'ultima lettura GPS
+  let heading = null;    // direzione di marcia in gradi
+
   function onPosition(pos){
     const now = pos.timestamp;
     const acc = pos.coords.accuracy;
-    currentCoords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-    let kmh;
-    let nativeSpeed = pos.coords.speed;
+    const lat = pos.coords.latitude, lon = pos.coords.longitude;
+    const native = pos.coords.speed;
+    const hasNative = native !== null && native !== undefined && !isNaN(native);
+    const goodFix = !acc || acc <= 30;
+    lastFixAt = Date.now();
+    currentCoords = { lat, lon };
 
-    if(nativeSpeed !== null && nativeSpeed !== undefined && !isNaN(nativeSpeed)){
-      kmh = nativeSpeed * 3.6;
-    } else if(lastPos){
+    let kmh = null;
+    if(hasNative){
+      kmh = native * 3.6;                       // misurata dal GPS: la più precisa
+    } else if(goodFix && lastPos){
       const dt = (now - lastPos.timestamp) / 1000;
-      if(dt > 0.2){
-        const dist = haversine(lastPos.lat, lastPos.lon, pos.coords.latitude, pos.coords.longitude);
-        kmh = (dist / dt) * 3.6;
-      } else {
-        kmh = smoothedKmh;
+      if(dt >= 0.8){                            // intervallo minimo per limitare il rumore
+        const dist = haversine(lastPos.lat, lastPos.lon, lat, lon);
+        kmh = dist < 2 ? 0 : (dist / dt) * 3.6;
       }
-    } else {
-      kmh = 0;
     }
-
-    if(acc && acc > 30){
-      accuracyText.textContent = '±' + Math.round(acc) + ' m — segnale debole';
-    } else {
-      accuracyText.textContent = acc ? ('±' + Math.round(acc) + ' m') : '—';
-      const hasNative = nativeSpeed !== null && nativeSpeed !== undefined && !isNaN(nativeSpeed);
-      const alpha = hasNative ? 0.8 : 0.4;   // più alto = più reattivo
-      smoothedKmh += alpha * (kmh - smoothedKmh);
-      if(kmh < 2) smoothedKmh = 0;           // da fermo va subito a zero
+    if(kmh !== null){
+      smoothedKmh += (hasNative ? 0.8 : 0.4) * (kmh - smoothedKmh);
+      if(kmh < 2) smoothedKmh = 0;
     }
+    if(goodFix && (!lastPos || now - lastPos.timestamp >= 800)){
+      lastPos = { lat, lon, timestamp: now };
+    }
+    heading = (smoothedKmh > 10 && Number.isFinite(pos.coords.heading)) ? pos.coords.heading : null;
 
-    lastPos = { lat: pos.coords.latitude, lon: pos.coords.longitude, timestamp: now };
+    accuracyText.textContent = !acc ? '—' : '±' + Math.round(acc) + ' m' + (goodFix ? '' : ' — segnale debole');
     render(smoothedKmh);
-    updateNavigation();
+    trackRoute(acc);
   }
 
   function onError(err){
+    accuracyText.textContent = err.code === 1 ? 'posizione non autorizzata' : 'GPS non disponibile';
   }
+
+  // Schermo sempre acceso
+  let wakeLock = null;
+  async function keepAwake(){
+    try{ if('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); }catch(e){}
+  }
+  document.addEventListener('visibilitychange', ()=>{
+    if(document.visibilityState === 'visible' && watchId !== null) keepAwake();
+  });
 
   function startTracking(){
     if(!('geolocation' in navigator)){
@@ -412,6 +431,7 @@
     permOverlay.classList.add('hidden');
     addressOverlay.classList.remove('hidden');
     addressInput.focus();
+    keepAwake();
     watchId = navigator.geolocation.watchPosition(onPosition, onError, {
       enableHighAccuracy: true,
       maximumAge: 0,
@@ -430,7 +450,12 @@
   });
 
   // --- Navigazione: geocodifica (Nominatim) + instradamento (OSRM) ---
-  let routeSteps = []; // [{lat, lon, kind, exitNum}]
+  let routeSteps = [];  // manovre: {s, kind, exitNum}  (s = metri dall'inizio del percorso)
+  let routePath = [];   // tracciato della strada: {lat, lon, s}
+  let destination = null;
+  let progress = 0;     // metri percorsi lungo il tracciato
+  let progressAt = 0;
+  let offCount = 0, lastReroute = 0, routeToken = 0, rerouting = false;
   let stepIndex = 0;
   let navActive = false;
 
@@ -467,21 +492,39 @@
     return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
   }
 
-  async function fetchRoute(from, to){
-    const url = `https://router.project-osrm.org/route/v1/driving/${from.lon},${from.lat};${to.lon},${to.lat}?steps=true&overview=false&geometries=geojson`;
+  async function fetchRoute(from, to, bearing){
+    let url = `https://router.project-osrm.org/route/v1/driving/${from.lon},${from.lat};${to.lon},${to.lat}?steps=true&overview=false&geometries=geojson`;
+    // con la direzione di marcia il ricalcolo evita di proporre inversioni inutili
+    if(bearing !== null) url += `&bearings=${Math.round(bearing) % 360},60;`;
     const res = await fetch(url);
-    if(!res.ok) throw new Error('route_failed');
+    if(!res.ok){
+      if(bearing !== null) return fetchRoute(from, to, null);
+      throw new Error('route_failed');
+    }
     const data = await res.json();
     if(!data.routes || !data.routes.length) throw new Error('no_route');
-    const legs = data.routes[0].legs;
-    const steps = [];
-    legs.forEach(leg=>{
-      let roundabout = null; // indicazione della rotonda in corso
+
+    const path = [], steps = [];
+    let s = 0;
+    data.routes[0].legs.forEach(leg=>{
+      let roundabout = null;
       leg.steps.forEach((step, i)=>{
         const type = step.maneuver.type;
+        const modifier = step.maneuver.modifier || '';
+        const startS = s;
+        step.geometry.coordinates.forEach(([lon, lat])=>{
+          const prev = path[path.length-1];
+          if(prev) s += haversine(prev.lat, prev.lon, lat, lon);
+          path.push({ lat, lon, s });
+        });
+        if(type === 'depart') return;
+        // non sono svolte: cambi di nome della via e tratti che proseguono dritto
+        if((type === 'new name' || type === 'notification') && !/^(left|right|sharp)/.test(modifier)) return;
+        if(type === 'continue' && (modifier === 'straight' || !modifier)) return;
+
         let kind, exitNum;
         if(type === 'roundabout' || type === 'rotary'){
-          const exit = leg.steps.slice(i+1).find(s => /^exit (roundabout|rotary)$/.test(s.maneuver.type));
+          const exit = leg.steps.slice(i+1).find(x => /^exit (roundabout|rotary)$/.test(x.maneuver.type));
           kind = mapRoundabout(step, exit);
           exitNum = step.maneuver.exit;
           roundabout = { kind, exitNum };
@@ -491,14 +534,73 @@
         } else {
           kind = mapManeuver(step);
         }
-        steps.push({
-          lat: step.maneuver.location[1],
-          lon: step.maneuver.location[0],
-          kind, exitNum
-        });
+        steps.push({ s: startS, kind, exitNum });
       });
     });
-    return steps;
+    return { path, steps };
+  }
+
+  // Proietta la posizione sul tracciato, cercando tra le distanze "from" e "to"
+  function snap(pos, from, to){
+    const ky = 111320, kx = 111320 * Math.cos(pos.lat * Math.PI/180);
+    let best = { off: Infinity, s: 0 };
+    for(let i = 1; i < routePath.length; i++){
+      const a = routePath[i-1], b = routePath[i];
+      if(b.s < from || a.s > to) continue;
+      const ax = (a.lon - pos.lon)*kx, ay = (a.lat - pos.lat)*ky;
+      const dx = (b.lon - a.lon)*kx, dy = (b.lat - a.lat)*ky;
+      const len2 = dx*dx + dy*dy;
+      const t = len2 ? Math.max(0, Math.min(1, -(ax*dx + ay*dy)/len2)) : 0;
+      const off = Math.hypot(ax + t*dx, ay + t*dy);
+      if(off < best.off) best = { off, s: a.s + t*(b.s - a.s) };
+    }
+    return best;
+  }
+
+  function trackRoute(acc){
+    if(!navActive || (acc && acc > 50)) return;   // lettura troppo imprecisa per navigare
+    const limit = Math.max(40, (acc || 0) * 1.5);
+    let hit = snap(currentCoords, progress - 40, progress + 300);
+    if(hit.off > limit){
+      const ahead = snap(currentCoords, progress, Infinity); // es. dopo una galleria
+      if(ahead.off <= limit / 2) hit = ahead;
+    }
+    if(hit.off > limit){
+      offCount++;
+      if(offCount >= 3) reroute();
+      return;
+    }
+    offCount = 0;
+    progress = hit.s;
+    progressAt = Date.now();
+    updateNavigation();
+  }
+
+  async function reroute(){
+    if(rerouting || Date.now() - lastReroute < 10000) return;
+    rerouting = true;
+    lastReroute = Date.now();
+    const token = routeToken;
+    navMeters.textContent = 'ricalcolo…';
+    try{
+      const route = await fetchRoute(currentCoords, destination, heading);
+      if(token === routeToken) startRoute(route);  // ignora se nel frattempo è cambiato percorso
+    }catch(e){
+      // senza rete resta il percorso attuale, si riprova tra 10 secondi
+    }finally{
+      rerouting = false;
+    }
+  }
+
+  function startRoute(route){
+    routePath = route.path;
+    routeSteps = route.steps;
+    stepIndex = 0;
+    offCount = 0;
+    progress = 0;
+    progressAt = Date.now();
+    navActive = true;
+    updateNavigation();
   }
 
   routeBtn.addEventListener('click', async ()=>{
@@ -510,11 +612,10 @@
     routeBtn.textContent = 'Calcolo…';
     try{
       const dest = await geocode(address);
-      const steps = await fetchRoute(currentCoords, dest);
-      if(!steps.length) throw new Error('no_steps');
-      routeSteps = steps;
-      stepIndex = 0;
-      navActive = true;
+      const route = await fetchRoute(currentCoords, dest, heading);
+      if(!route.steps.length) throw new Error('no_steps');
+      routeToken++;
+      destination = dest;
       previewActive = false;
       previewLabel.classList.add('hidden');
       addressOverlay.classList.add('hidden');
@@ -522,7 +623,7 @@
       navMeters.classList.remove('hidden');
       navIdleHint.classList.add('hidden');
       cancelNavBtn.classList.remove('hidden');
-      updateNavigation();
+      startRoute(route);
     } catch(e){
       addressError.textContent = 'Indirizzo non trovato o servizio non raggiungibile. Verifica la connessione e riprova.';
     } finally {
@@ -533,6 +634,8 @@
 
   cancelNavBtn.addEventListener('click', ()=>{
     navActive = false;
+    routeToken++;
+    routePath = [];
     routeSteps = [];
     stepIndex = 0;
     navMeters.classList.add('hidden');
@@ -542,26 +645,34 @@
   });
 
   function updateNavigation(){
-    if(previewActive) return;
-    if(!navActive || !currentCoords || stepIndex >= routeSteps.length) return;
-    const step = routeSteps[stepIndex];
-    const dist = haversine(currentCoords.lat, currentCoords.lon, step.lat, step.lon);
+    if(previewActive || !navActive || offCount >= 3) return;
+    // tra una lettura GPS e l'altra stima l'avanzamento in base alla velocità
+    const dt = Math.min(1.5, (Date.now() - progressAt) / 1000);
+    const here = progress + (smoothedKmh / 3.6) * dt;
 
-    if(dist < 20 && stepIndex < routeSteps.length - 1){
-      stepIndex++;
-      updateNavigation();
-      return;
-    }
-    if(dist < 20 && stepIndex === routeSteps.length - 1){
-      navMeters.textContent = 'arrivo';
-      setManeuverShape(step.kind);
-      return;
-    }
+    // una manovra è superata 10 m dopo il suo punto
+    while(stepIndex < routeSteps.length - 1 && progress > routeSteps[stepIndex].s + 10) stepIndex++;
+    const step = routeSteps[stepIndex];
+    const dist = Math.max(0, step.s - here);
 
     setManeuverShape(step.kind, step.exitNum);
-    const m = Math.round(dist);
-    navMeters.textContent = (m < 150 ? m : Math.round(m/10)*10) + ' m';
+    if(stepIndex === routeSteps.length - 1 && step.s - progress < 20){
+      navMeters.textContent = 'arrivo';
+      return;
+    }
+    navMeters.textContent = (dist < 500 ? Math.round(dist) : Math.round(dist/10)*10) + ' m';
   }
+
+  setInterval(()=>{
+    if(watchId === null || !lastFixAt) return;
+    if(Date.now() - lastFixAt > 5000){          // niente letture: non mostrare dati vecchi
+      speedValue.textContent = '–';
+      accuracyText.textContent = 'segnale GPS perso';
+      smoothedKmh = 0;
+      return;
+    }
+    updateNavigation();
+  }, 200);
 })();
 </script>
 </body>
