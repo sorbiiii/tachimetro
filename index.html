@@ -391,9 +391,10 @@
       accuracyText.textContent = '±' + Math.round(acc) + ' m — segnale debole';
     } else {
       accuracyText.textContent = acc ? ('±' + Math.round(acc) + ' m') : '—';
-      const alpha = kmh > smoothedKmh ? 0.5 : 0.3;
-      smoothedKmh = smoothedKmh + alpha * (kmh - smoothedKmh);
-      if(smoothedKmh < 1) smoothedKmh = Math.max(0, smoothedKmh);
+      const hasNative = nativeSpeed !== null && nativeSpeed !== undefined && !isNaN(nativeSpeed);
+      const alpha = hasNative ? 0.8 : 0.4;   // più alto = più reattivo
+      smoothedKmh += alpha * (kmh - smoothedKmh);
+      if(kmh < 2) smoothedKmh = 0;           // da fermo va subito a zero
     }
 
     lastPos = { lat: pos.coords.latitude, lon: pos.coords.longitude, timestamp: now };
