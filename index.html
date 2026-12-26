@@ -328,13 +328,13 @@
   const previewBtn = document.getElementById('previewBtn');
   const previewLabel = document.getElementById('previewLabel');
 
-  // --- Frecce di direzione: solo le icone fornite, con punta curva (non a spigolo) ---
+  // --- Frecce di direzione: stile a chevron angolare come nelle icone fornite ---
   const maneuverShapes = {
-    straight:     "M100,178 L100,55 M75,82 Q87,54 100,48 Q113,54 125,82",
-    slight_left:  "M126,178 C126,138 120,98 94,74 M108,40 Q96,44 86,54 Q75,62 70,74",
-    slight_right: "M74,178 C74,138 80,98 106,74 M92,40 Q104,44 114,54 Q125,62 130,74",
-    left:         "M158,178 C158,118 148,64 98,55 C90,54 82,55 75,58 M100,27 Q86,30 75,40 Q66,48 60,60",
-    right:        "M42,178 C42,118 52,64 102,55 C110,54 118,55 125,58 M100,27 Q114,30 125,40 Q134,48 140,60"
+    straight:     "M100,178 L100,60 M72,90 L100,56 L128,90",
+    slight_left:  "M118,178 C118,132 104,96 80,70 M56,92 L80,58 L100,84",
+    slight_right: "M82,178 C82,132 96,96 120,70 M144,92 L120,58 L100,84",
+    left:         "M100,178 L100,112 Q100,78 68,78 L34,78 M58,52 L28,78 L58,104",
+    right:        "M100,178 L100,112 Q100,78 132,78 L166,78 M142,52 L172,78 L142,104"
   };
 
   function tickForStraight(){
@@ -361,9 +361,7 @@
     const perp = { x: -dir.y, y: dir.x };
     const left = { x: back.x + HEAD_W * perp.x, y: back.y + HEAD_W * perp.y };
     const right = { x: back.x - HEAD_W * perp.x, y: back.y - HEAD_W * perp.y };
-    const midL = { x: (left.x+tip.x)/2 - dir.x*4, y: (left.y+tip.y)/2 - dir.y*4 };
-    const midR = { x: (right.x+tip.x)/2 - dir.x*4, y: (right.y+tip.y)/2 - dir.y*4 };
-    return `M${left.x.toFixed(1)},${left.y.toFixed(1)} Q${midL.x.toFixed(1)},${midL.y.toFixed(1)} ${tip.x.toFixed(1)},${tip.y.toFixed(1)} Q${midR.x.toFixed(1)},${midR.y.toFixed(1)} ${right.x.toFixed(1)},${right.y.toFixed(1)}`;
+    return `M${left.x.toFixed(1)},${left.y.toFixed(1)} L${tip.x.toFixed(1)},${tip.y.toFixed(1)} L${right.x.toFixed(1)},${right.y.toFixed(1)}`;
   }
 
   const maneuverOrder = ['straight','slight_left','left','slight_right','right','roundabout_straight','roundabout1','roundabout2','roundabout3','roundabout4','roundabout5'];
