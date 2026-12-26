@@ -328,55 +328,49 @@
   const previewBtn = document.getElementById('previewBtn');
   const previewLabel = document.getElementById('previewLabel');
 
-  // --- Frecce di direzione: un solo tratto (monolinea), curva tardiva, punta a V aperta ---
-  const CENTER = { x: 100, y: 112 };
-  const R_TIP = 64;
-  const START = { x: 100, y: 186 };
-  const HEAD_LEN = 22, HEAD_W = 14;
+  // --- Frecce di direzione: solo le icone fornite, con punta curva (non a spigolo) ---
+  const maneuverShapes = {
+    straight:     "M100,178 L100,55 M75,82 Q87,54 100,48 Q113,54 125,82",
+    slight_left:  "M126,178 C126,138 120,98 94,74 M108,40 Q96,44 86,54 Q75,62 70,74",
+    slight_right: "M74,178 C74,138 80,98 106,74 M92,40 Q104,44 114,54 Q125,62 130,74",
+    left:         "M158,178 C158,118 148,64 98,55 C90,54 82,55 75,58 M100,27 Q86,30 75,40 Q66,48 60,60",
+    right:        "M42,178 C42,118 52,64 102,55 C110,54 118,55 125,58 M100,27 Q114,30 125,40 Q134,48 140,60"
+  };
+
+  function tickForStraight(){
+    return `M74,148 L126,148`;
+  }
+  function tickForSlightLeft(){
+    return `M104,168 L120,180`;
+  }
+  function tickForSlightRight(){
+    return `M96,168 L80,180`;
+  }
 
   function dirForAngle(deg){
     const rad = deg * Math.PI / 180;
     return { x: Math.sin(rad), y: -Math.cos(rad) };
   }
 
+  const CENTER = { x: 100, y: 112 };
+  const START = { x: 100, y: 186 };
+  const HEAD_LEN = 22, HEAD_W = 14;
+
   function chevronAt(tip, dir){
     const back = { x: tip.x - HEAD_LEN * dir.x, y: tip.y - HEAD_LEN * dir.y };
     const perp = { x: -dir.y, y: dir.x };
     const left = { x: back.x + HEAD_W * perp.x, y: back.y + HEAD_W * perp.y };
     const right = { x: back.x - HEAD_W * perp.x, y: back.y - HEAD_W * perp.y };
-    return `M${left.x.toFixed(1)},${left.y.toFixed(1)} L${tip.x.toFixed(1)},${tip.y.toFixed(1)} L${right.x.toFixed(1)},${right.y.toFixed(1)}`;
+    const midL = { x: (left.x+tip.x)/2 - dir.x*4, y: (left.y+tip.y)/2 - dir.y*4 };
+    const midR = { x: (right.x+tip.x)/2 - dir.x*4, y: (right.y+tip.y)/2 - dir.y*4 };
+    return `M${left.x.toFixed(1)},${left.y.toFixed(1)} Q${midL.x.toFixed(1)},${midL.y.toFixed(1)} ${tip.x.toFixed(1)},${tip.y.toFixed(1)} Q${midR.x.toFixed(1)},${midR.y.toFixed(1)} ${right.x.toFixed(1)},${right.y.toFixed(1)}`;
   }
 
-  function arrowFromAngle(angleDeg){
-    const dir = dirForAngle(angleDeg);
-    const tip = { x: CENTER.x + R_TIP * dir.x, y: CENTER.y + R_TIP * dir.y };
-    const backShaft = { x: tip.x - (HEAD_LEN*0.6) * dir.x, y: tip.y - (HEAD_LEN*0.6) * dir.y };
-    // il tratto resta verticale a lungo e piega solo vicino alla punta, come nelle icone di riferimento
-    const c1 = { x: START.x, y: START.y - 70 };
-    const c2 = { x: backShaft.x - dir.x * 34, y: backShaft.y - dir.y * 34 };
-    const shaftPart = `M${START.x},${START.y} C${c1.x.toFixed(1)},${c1.y.toFixed(1)} ${c2.x.toFixed(1)},${c2.y.toFixed(1)} ${backShaft.x.toFixed(1)},${backShaft.y.toFixed(1)}`;
-    return shaftPart + ' ' + chevronAt(tip, dir);
-  }
-
-  function tickForStraightish(){
-    // trattino grigio corto vicino alla base, come nelle icone dritto/leggera
-    return `M112,172 L126,164`;
-  }
-
-  const maneuverAngles = {
-    straight: 0, slight_left: -35, left: -90, sharp_left: -140,
-    slight_right: 35, right: 90, sharp_right: 140
-  };
-  const maneuverShapes = {};
-  Object.keys(maneuverAngles).forEach(k=>{ maneuverShapes[k] = arrowFromAngle(maneuverAngles[k]); });
-  maneuverShapes.uturn = "M70,180 C70,90 70,38 100,38 C130,38 130,90 130,108 M115,101 L130,125 L145,101";
-
-  const tickKinds = { straight:1, slight_left:1, slight_right:1 };
-
-  const maneuverOrder = ['straight','slight_left','left','sharp_left','slight_right','right','sharp_right','uturn','roundabout1','roundabout2','roundabout3','roundabout4','roundabout5'];
+  const maneuverOrder = ['straight','slight_left','left','slight_right','right','roundabout_straight','roundabout1','roundabout2','roundabout3','roundabout4','roundabout5'];
   const maneuverLabels = {
-    straight:'dritto', slight_left:'sinistra leggera', left:'sinistra 90°', sharp_left:'sinistra 135°',
-    slight_right:'destra leggera', right:'destra 90°', sharp_right:'destra 135°', uturn:'inversione a U',
+    straight:'dritto', slight_left:'sinistra leggera', left:'sinistra', 
+    slight_right:'destra leggera', right:'destra',
+    roundabout_straight:'rotonda, continua dritto',
     roundabout1:'rotonda 1ª uscita', roundabout2:'rotonda 2ª uscita', roundabout3:'rotonda 3ª uscita',
     roundabout4:'rotonda 4ª uscita', roundabout5:'rotonda 5ª uscita'
   };
@@ -396,12 +390,39 @@
     const sweepDeg = 55 * exitNum;
     const largeArc = sweepDeg > 180 ? 1 : 0;
     const arc = `M${entryEdge.x.toFixed(1)},${entryEdge.y.toFixed(1)} A${R},${R} 0 ${largeArc} 1 ${exitEdge.x.toFixed(1)},${exitEdge.y.toFixed(1)}`;
+    const stubDir = dirForAngle(0);
+    const stubStart = { x: CENTER.x + R * stubDir.x, y: CENTER.y + R * stubDir.y };
+    const stubEnd = { x: CENTER.x + (R+16) * stubDir.x, y: CENTER.y + (R+16) * stubDir.y };
+    const tick = `M${START.x},${START.y} L${entryEdge.x.toFixed(1)},${entryEdge.y.toFixed(1)} M${stubStart.x.toFixed(1)},${stubStart.y.toFixed(1)} L${stubEnd.x.toFixed(1)},${stubEnd.y.toFixed(1)}`;
+    return { shaft, arc, tick };
+  }
+
+  function roundaboutStraight(){
+    const R = 38;
+    const entryDir = dirForAngle(180);
+    const exitDir = dirForAngle(0);
+    const entryEdge = { x: CENTER.x + R * entryDir.x, y: CENTER.y + R * entryDir.y };
+    const exitEdge = { x: CENTER.x + R * exitDir.x, y: CENTER.y + R * exitDir.y };
+    const tip = { x: exitEdge.x + (HEAD_LEN + 20) * exitDir.x, y: exitEdge.y + (HEAD_LEN + 20) * exitDir.y };
+    const backShaft = { x: tip.x - (HEAD_LEN*0.6) * exitDir.x, y: tip.y - (HEAD_LEN*0.6) * exitDir.y };
+    const exitLine = `M${exitEdge.x.toFixed(1)},${exitEdge.y.toFixed(1)} L${backShaft.x.toFixed(1)},${backShaft.y.toFixed(1)}`;
+    const shaft = exitLine + ' ' + chevronAt(tip, exitDir);
+    const arc = `M${entryEdge.x.toFixed(1)},${entryEdge.y.toFixed(1)} A${R},${R} 0 0 1 ${exitEdge.x.toFixed(1)},${exitEdge.y.toFixed(1)}`;
     const tick = `M${START.x},${START.y} L${entryEdge.x.toFixed(1)},${entryEdge.y.toFixed(1)}`;
     return { shaft, arc, tick };
   }
 
   function setManeuverShape(kind){
-    if(kind && kind.indexOf('roundabout') === 0){
+    if(kind === 'roundabout_straight'){
+      navRing.classList.remove('hidden');
+      navRingArc.classList.remove('hidden');
+      navExitLabel.classList.add('hidden');
+      const r = roundaboutStraight();
+      navRingArc.setAttribute('d', r.arc);
+      navTick.setAttribute('d', r.tick);
+      navTick.classList.remove('hidden');
+      navShaft.setAttribute('d', r.shaft);
+    } else if(kind && kind.indexOf('roundabout') === 0){
       const exitNum = parseInt(kind.replace('roundabout',''), 10) || 3;
       navRing.classList.remove('hidden');
       navRingArc.classList.remove('hidden');
@@ -416,8 +437,14 @@
       navRing.classList.add('hidden');
       navRingArc.classList.add('hidden');
       navExitLabel.classList.add('hidden');
-      if(tickKinds[kind]){
-        navTick.setAttribute('d', tickForStraightish());
+      if(kind === 'straight'){
+        navTick.setAttribute('d', tickForStraight());
+        navTick.classList.remove('hidden');
+      } else if(kind === 'slight_left'){
+        navTick.setAttribute('d', tickForSlightLeft());
+        navTick.classList.remove('hidden');
+      } else if(kind === 'slight_right'){
+        navTick.setAttribute('d', tickForSlightRight());
         navTick.classList.remove('hidden');
       } else {
         navTick.classList.add('hidden');
@@ -535,13 +562,14 @@
     const modifier = step.maneuver.modifier || '';
     if(type === 'arrive') return null;
     if(type === 'roundabout' || type === 'rotary'){
+      if(modifier === 'straight') return 'roundabout_straight';
       let exitNum = step.maneuver.exit || 1;
       if(exitNum > 5) exitNum = 5;
       return 'roundabout' + exitNum;
     }
-    if(/uturn/.test(modifier)) return 'uturn';
-    if(modifier === 'sharp left') return 'sharp_left';
-    if(modifier === 'sharp right') return 'sharp_right';
+    if(/uturn/.test(modifier)) return 'left';
+    if(modifier === 'sharp left') return 'left';
+    if(modifier === 'sharp right') return 'right';
     if(modifier === 'slight left') return 'slight_left';
     if(modifier === 'slight right') return 'slight_right';
     if(/left/.test(modifier)) return 'left';
