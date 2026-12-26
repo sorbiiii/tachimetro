@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <title>Tachimetro</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="claude:search" content="Tachimetro GPS con navigatore essenziale per auto in modalità HUD orizzontale: a destra la velocità in km/h in grande, a sinistra una freccia rosso scuro che indica solo se svoltare a destra, sinistra o proseguire dritto e tra quanti metri, senza nomi di vie, tempi o distanza totale. Si inserisce un indirizzo di destinazione e il percorso viene calcolato con un servizio di instradamento OpenStreetMap/OSRM. Pensato per essere riflesso sul parabrezza (modalità specchio), con font di sistema Apple.">
 <style>
   :root{
@@ -82,7 +85,21 @@
     fill:none;
     stroke:var(--accent);
     stroke-width:7;
+    opacity:0.3;
+  }
+  .nav-ring-arc{
+    fill:none;
+    stroke:var(--accent);
+    stroke-width:9;
+    stroke-linecap:round;
     filter:drop-shadow(0 0 14px var(--accent-glow));
+  }
+  .nav-tick{
+    fill:none;
+    stroke:var(--accent);
+    stroke-width:10;
+    stroke-linecap:round;
+    opacity:0.3;
   }
   .exit-label{
     font-size:min(2.6vw,3.1vh);
@@ -152,26 +169,6 @@
     color:var(--text-dim);
     font-weight:500;
   }
-
-  .status{
-    position:absolute;
-    top:calc(env(safe-area-inset-top,0px) + 10px);
-    left:12px;
-    display:flex;
-    align-items:center;
-    gap:6px;
-    font-size:11px;
-    color:var(--text-dim);
-    font-weight:500;
-    z-index:5;
-  }
-  .dot{
-    width:7px;height:7px;border-radius:50%;
-    background:var(--text-dim);
-    transition:background .3s ease;
-  }
-  .dot.ok{background:var(--green); box-shadow:0 0 6px var(--green);}
-  .dot.bad{background:var(--accent); box-shadow:0 0 6px var(--accent);}
 
   .mirror-btn{
     position:absolute;
@@ -274,9 +271,6 @@
   </div>
 
   <div class="app" id="app">
-    <div class="status">
-      <span class="dot" id="statusDot"></span>
-    </div>
     <button class="mirror-btn" id="mirrorBtn">⇋</button>
     <button class="directions-btn" id="directionsBtn">📍</button>
     <button class="cancel-nav-btn hidden" id="cancelNavBtn">annulla percorso</button>
@@ -286,6 +280,8 @@
       <div class="exit-label hidden" id="navExitLabel"></div>
       <svg id="navSvg" viewBox="0 0 200 200">
         <circle class="nav-ring hidden" id="navRing" cx="100" cy="110" r="38"/>
+        <path class="nav-ring-arc hidden" id="navRingArc" d=""/>
+        <path class="nav-tick hidden" id="navTick" d=""/>
         <path class="nav-shaft" id="navShaft" d=""/>
       </svg>
       <div class="nav-meters hidden" id="navMeters">—</div>
@@ -311,8 +307,6 @@
 
   const speedValue = document.getElementById('speedValue');
   const accuracyText = document.getElementById('accuracyText');
-  const statusDot = document.getElementById('statusDot');
-  const statusText = document.getElementById('statusText');
   const permOverlay = document.getElementById('permOverlay');
   const addressOverlay = document.getElementById('addressOverlay');
   const addressInput = document.getElementById('addressInput');
@@ -328,11 +322,13 @@
   const directionsBtn = document.getElementById('directionsBtn');
   const navShaft = document.getElementById('navShaft');
   const navRing = document.getElementById('navRing');
+  const navRingArc = document.getElementById('navRingArc');
+  const navTick = document.getElementById('navTick');
   const navExitLabel = document.getElementById('navExitLabel');
   const previewBtn = document.getElementById('previewBtn');
   const previewLabel = document.getElementById('previewLabel');
 
-  // --- Frecce di direzione: un solo tratto (monolinea), punta a V aperta, stile Apple Maps ---
+  // --- Frecce di direzione: un solo tratto (monolinea), curva tardiva, punta a V aperta ---
   const CENTER = { x: 100, y: 112 };
   const R_TIP = 64;
   const START = { x: 100, y: 186 };
@@ -355,10 +351,16 @@
     const dir = dirForAngle(angleDeg);
     const tip = { x: CENTER.x + R_TIP * dir.x, y: CENTER.y + R_TIP * dir.y };
     const backShaft = { x: tip.x - (HEAD_LEN*0.6) * dir.x, y: tip.y - (HEAD_LEN*0.6) * dir.y };
-    const c1 = { x: START.x + dir.x * 10 * (Math.abs(angleDeg) / 180), y: START.y - 50 };
-    const c2 = { x: backShaft.x - dir.x * 18, y: backShaft.y - dir.y * 18 };
+    // il tratto resta verticale a lungo e piega solo vicino alla punta, come nelle icone di riferimento
+    const c1 = { x: START.x, y: START.y - 70 };
+    const c2 = { x: backShaft.x - dir.x * 34, y: backShaft.y - dir.y * 34 };
     const shaftPart = `M${START.x},${START.y} C${c1.x.toFixed(1)},${c1.y.toFixed(1)} ${c2.x.toFixed(1)},${c2.y.toFixed(1)} ${backShaft.x.toFixed(1)},${backShaft.y.toFixed(1)}`;
     return shaftPart + ' ' + chevronAt(tip, dir);
+  }
+
+  function tickForStraightish(){
+    // trattino grigio corto vicino alla base, come nelle icone dritto/leggera
+    return `M112,172 L126,164`;
   }
 
   const maneuverAngles = {
@@ -368,6 +370,8 @@
   const maneuverShapes = {};
   Object.keys(maneuverAngles).forEach(k=>{ maneuverShapes[k] = arrowFromAngle(maneuverAngles[k]); });
   maneuverShapes.uturn = "M70,180 C70,90 70,38 100,38 C130,38 130,90 130,108 M115,101 L130,125 L145,101";
+
+  const tickKinds = { straight:1, slight_left:1, slight_right:1 };
 
   const maneuverOrder = ['straight','slight_left','left','sharp_left','slight_right','right','sharp_right','uturn','roundabout1','roundabout2','roundabout3','roundabout4','roundabout5'];
   const maneuverLabels = {
@@ -387,25 +391,39 @@
     const exitEdge = { x: CENTER.x + R * exitDir.x, y: CENTER.y + R * exitDir.y };
     const tip = { x: exitEdge.x + (HEAD_LEN + 20) * exitDir.x, y: exitEdge.y + (HEAD_LEN + 20) * exitDir.y };
     const backShaft = { x: tip.x - (HEAD_LEN*0.6) * exitDir.x, y: tip.y - (HEAD_LEN*0.6) * exitDir.y };
-    const entryLine = `M${START.x},${START.y} L${entryEdge.x.toFixed(1)},${entryEdge.y.toFixed(1)}`;
     const exitLine = `M${exitEdge.x.toFixed(1)},${exitEdge.y.toFixed(1)} L${backShaft.x.toFixed(1)},${backShaft.y.toFixed(1)}`;
-    return entryLine + ' ' + exitLine + ' ' + chevronAt(tip, exitDir);
+    const shaft = exitLine + ' ' + chevronAt(tip, exitDir);
+    const sweepDeg = 55 * exitNum;
+    const largeArc = sweepDeg > 180 ? 1 : 0;
+    const arc = `M${entryEdge.x.toFixed(1)},${entryEdge.y.toFixed(1)} A${R},${R} 0 ${largeArc} 1 ${exitEdge.x.toFixed(1)},${exitEdge.y.toFixed(1)}`;
+    const tick = `M${START.x},${START.y} L${entryEdge.x.toFixed(1)},${entryEdge.y.toFixed(1)}`;
+    return { shaft, arc, tick };
   }
 
   function setManeuverShape(kind){
-    let d;
     if(kind && kind.indexOf('roundabout') === 0){
       const exitNum = parseInt(kind.replace('roundabout',''), 10) || 3;
       navRing.classList.remove('hidden');
+      navRingArc.classList.remove('hidden');
       navExitLabel.textContent = exitNum + 'ª uscita';
       navExitLabel.classList.remove('hidden');
-      d = roundaboutArrow(exitNum);
+      const r = roundaboutArrow(exitNum);
+      navRingArc.setAttribute('d', r.arc);
+      navTick.setAttribute('d', r.tick);
+      navTick.classList.remove('hidden');
+      navShaft.setAttribute('d', r.shaft);
     } else {
       navRing.classList.add('hidden');
+      navRingArc.classList.add('hidden');
       navExitLabel.classList.add('hidden');
-      d = maneuverShapes[kind] || maneuverShapes.straight;
+      if(tickKinds[kind]){
+        navTick.setAttribute('d', tickForStraightish());
+        navTick.classList.remove('hidden');
+      } else {
+        navTick.classList.add('hidden');
+      }
+      navShaft.setAttribute('d', maneuverShapes[kind] || maneuverShapes.straight);
     }
-    navShaft.setAttribute('d', d);
   }
   setManeuverShape('straight');
 
@@ -446,7 +464,6 @@
   }
 
   function onPosition(pos){
-    statusDot.className = 'dot ok';
     const now = pos.timestamp;
     const acc = pos.coords.accuracy;
     currentCoords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
@@ -482,12 +499,10 @@
   }
 
   function onError(err){
-    statusDot.className = 'dot bad';
   }
 
   function startTracking(){
     if(!('geolocation' in navigator)){
-      statusDot.className = 'dot bad';
       return;
     }
     permOverlay.classList.add('hidden');
