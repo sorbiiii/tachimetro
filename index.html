@@ -154,6 +154,19 @@
     border-radius:15px;
     z-index:5;
   }
+  .directions-btn{
+    position:absolute;
+    top:calc(env(safe-area-inset-top,0px) + 8px);
+    right:48px;
+    background:rgba(255,255,255,0.08);
+    border:1px solid rgba(255,255,255,0.1);
+    color:var(--text-dim);
+    font-family:inherit;
+    font-size:14px;
+    width:30px;height:30px;
+    border-radius:15px;
+    z-index:5;
+  }
   .cancel-nav-btn{
     position:absolute;
     bottom:calc(env(safe-area-inset-bottom,0px) + 8px);
@@ -234,6 +247,7 @@
       <span id="statusText">In attesa</span>
     </div>
     <button class="mirror-btn" id="mirrorBtn">⇋</button>
+    <button class="directions-btn" id="directionsBtn">📍</button>
     <button class="cancel-nav-btn hidden" id="cancelNavBtn">annulla percorso</button>
 
     <div class="nav-panel">
@@ -277,6 +291,8 @@
   const cancelNavBtn = document.getElementById('cancelNavBtn');
   const mirrorBtn = document.getElementById('mirrorBtn');
   const app = document.getElementById('app');
+  const directionsBtn = document.getElementById('directionsBtn');
+  const navPanelEl = document.querySelector('.nav-panel');
 
   // --- Frecce di direzione, tratto morbido con linecap/linejoin arrotondati ---
   const maneuverShapes = {
@@ -381,6 +397,11 @@
 
   skipRouteBtn.addEventListener('click', ()=>{
     addressOverlay.classList.add('hidden');
+    navPanelEl.classList.add('hidden');
+  });
+
+  directionsBtn.addEventListener('click', ()=>{
+    addressOverlay.classList.remove('hidden');
   });
 
   // --- Navigazione: geocodifica (Nominatim) + instradamento (OSRM) ---
@@ -447,6 +468,7 @@
       stepIndex = 0;
       navActive = true;
       addressOverlay.classList.add('hidden');
+      navPanelEl.classList.remove('hidden');
       navMeters.classList.remove('hidden');
       navIdleHint.classList.add('hidden');
       cancelNavBtn.classList.remove('hidden');
