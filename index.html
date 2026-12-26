@@ -70,13 +70,45 @@
     max-width:230px;
     max-height:230px;
   }
-  .nav-path{
+  .nav-shaft{
     fill:none;
     stroke:var(--accent);
-    stroke-width:20;
+    stroke-width:18;
     stroke-linecap:round;
     stroke-linejoin:round;
     filter:drop-shadow(0 0 14px var(--accent-glow));
+  }
+  .nav-ring{
+    fill:none;
+    stroke:var(--accent);
+    stroke-width:7;
+    filter:drop-shadow(0 0 14px var(--accent-glow));
+  }
+  .exit-label{
+    font-size:min(2.6vw,3.1vh);
+    font-weight:700;
+    color:var(--text);
+    letter-spacing:0.3px;
+  }
+  .preview-btn{
+    position:absolute;
+    bottom:calc(env(safe-area-inset-bottom,0px) + 8px);
+    right:10px;
+    background:rgba(255,255,255,0.08);
+    border:1px solid rgba(255,255,255,0.1);
+    color:var(--text-dim);
+    font-family:inherit;
+    font-size:11px;
+    padding:6px 12px;
+    border-radius:12px;
+    z-index:5;
+  }
+  .preview-label{
+    font-size:min(2vw,2.4vh);
+    color:var(--text-dim);
+    font-weight:600;
+    text-transform:uppercase;
+    letter-spacing:1px;
   }
   .nav-meters{
     font-size:min(4.5vw,5.5vh);
@@ -248,12 +280,16 @@
     <button class="mirror-btn" id="mirrorBtn">⇋</button>
     <button class="directions-btn" id="directionsBtn">📍</button>
     <button class="cancel-nav-btn hidden" id="cancelNavBtn">annulla percorso</button>
+    <button class="preview-btn" id="previewBtn">mostra tutte le frecce</button>
 
     <div class="nav-panel">
+      <div class="exit-label hidden" id="navExitLabel"></div>
       <svg id="navSvg" viewBox="0 0 200 200">
-        <path class="nav-path" id="navPath" d=""/>
+        <circle class="nav-ring hidden" id="navRing" cx="100" cy="110" r="38"/>
+        <path class="nav-shaft" id="navShaft" d=""/>
       </svg>
       <div class="nav-meters hidden" id="navMeters">—</div>
+      <div class="preview-label hidden" id="previewLabel"></div>
       <div class="nav-idle-hint" id="navIdleHint">nessun percorso attivo</div>
     </div>
 
@@ -284,26 +320,107 @@
   const routeBtn = document.getElementById('routeBtn');
   const skipRouteBtn = document.getElementById('skipRouteBtn');
   const startBtn = document.getElementById('startBtn');
-  const navPath = document.getElementById('navPath');
   const navMeters = document.getElementById('navMeters');
   const navIdleHint = document.getElementById('navIdleHint');
   const cancelNavBtn = document.getElementById('cancelNavBtn');
   const mirrorBtn = document.getElementById('mirrorBtn');
   const app = document.getElementById('app');
   const directionsBtn = document.getElementById('directionsBtn');
-  const navPanelEl = document.querySelector('.nav-panel');
+  const navShaft = document.getElementById('navShaft');
+  const navRing = document.getElementById('navRing');
+  const navExitLabel = document.getElementById('navExitLabel');
+  const previewBtn = document.getElementById('previewBtn');
+  const previewLabel = document.getElementById('previewLabel');
 
-  // --- Frecce di direzione, tratto morbido con linecap/linejoin arrotondati ---
-  const maneuverShapes = {
-    straight: "M100,180 C100,140 100,95 100,55 M72,82 L100,48 L128,82",
-    left:     "M168,178 C168,120 160,70 108,58 C102,56 96,55 90,55 M118,28 L84,55 L116,82",
-    right:    "M32,178 C32,120 40,70 92,58 C98,56 104,55 110,55 M82,28 L116,55 L84,82",
-    uturn:    "M62,178 C62,110 62,50 100,50 C138,50 138,110 138,130 M105,105 L130,133 L155,105"
+  // --- Frecce di direzione: un solo tratto (monolinea), punta a V aperta, stile Apple Maps ---
+  const CENTER = { x: 100, y: 112 };
+  const R_TIP = 64;
+  const START = { x: 100, y: 186 };
+  const HEAD_LEN = 22, HEAD_W = 14;
+
+  function dirForAngle(deg){
+    const rad = deg * Math.PI / 180;
+    return { x: Math.sin(rad), y: -Math.cos(rad) };
+  }
+
+  function chevronAt(tip, dir){
+    const back = { x: tip.x - HEAD_LEN * dir.x, y: tip.y - HEAD_LEN * dir.y };
+    const perp = { x: -dir.y, y: dir.x };
+    const left = { x: back.x + HEAD_W * perp.x, y: back.y + HEAD_W * perp.y };
+    const right = { x: back.x - HEAD_W * perp.x, y: back.y - HEAD_W * perp.y };
+    return `M${left.x.toFixed(1)},${left.y.toFixed(1)} L${tip.x.toFixed(1)},${tip.y.toFixed(1)} L${right.x.toFixed(1)},${right.y.toFixed(1)}`;
+  }
+
+  function arrowFromAngle(angleDeg){
+    const dir = dirForAngle(angleDeg);
+    const tip = { x: CENTER.x + R_TIP * dir.x, y: CENTER.y + R_TIP * dir.y };
+    const backShaft = { x: tip.x - (HEAD_LEN*0.6) * dir.x, y: tip.y - (HEAD_LEN*0.6) * dir.y };
+    const c1 = { x: START.x + dir.x * 10 * (Math.abs(angleDeg) / 180), y: START.y - 50 };
+    const c2 = { x: backShaft.x - dir.x * 18, y: backShaft.y - dir.y * 18 };
+    const shaftPart = `M${START.x},${START.y} C${c1.x.toFixed(1)},${c1.y.toFixed(1)} ${c2.x.toFixed(1)},${c2.y.toFixed(1)} ${backShaft.x.toFixed(1)},${backShaft.y.toFixed(1)}`;
+    return shaftPart + ' ' + chevronAt(tip, dir);
+  }
+
+  const maneuverAngles = {
+    straight: 0, slight_left: -35, left: -90, sharp_left: -140,
+    slight_right: 35, right: 90, sharp_right: 140
   };
+  const maneuverShapes = {};
+  Object.keys(maneuverAngles).forEach(k=>{ maneuverShapes[k] = arrowFromAngle(maneuverAngles[k]); });
+  maneuverShapes.uturn = "M70,180 C70,90 70,38 100,38 C130,38 130,90 130,108 M115,101 L130,125 L145,101";
+
+  const maneuverOrder = ['straight','slight_left','left','sharp_left','slight_right','right','sharp_right','uturn','roundabout1','roundabout2','roundabout3','roundabout4','roundabout5'];
+  const maneuverLabels = {
+    straight:'dritto', slight_left:'sinistra leggera', left:'sinistra 90°', sharp_left:'sinistra 135°',
+    slight_right:'destra leggera', right:'destra 90°', sharp_right:'destra 135°', uturn:'inversione a U',
+    roundabout1:'rotonda 1ª uscita', roundabout2:'rotonda 2ª uscita', roundabout3:'rotonda 3ª uscita',
+    roundabout4:'rotonda 4ª uscita', roundabout5:'rotonda 5ª uscita'
+  };
+
+  function roundaboutArrow(exitNum){
+    const R = 38;
+    const entryAngle = 180;
+    const exitAngle = entryAngle + 55 * exitNum;
+    const entryDir = dirForAngle(entryAngle);
+    const exitDir = dirForAngle(exitAngle);
+    const entryEdge = { x: CENTER.x + R * entryDir.x, y: CENTER.y + R * entryDir.y };
+    const exitEdge = { x: CENTER.x + R * exitDir.x, y: CENTER.y + R * exitDir.y };
+    const tip = { x: exitEdge.x + (HEAD_LEN + 20) * exitDir.x, y: exitEdge.y + (HEAD_LEN + 20) * exitDir.y };
+    const backShaft = { x: tip.x - (HEAD_LEN*0.6) * exitDir.x, y: tip.y - (HEAD_LEN*0.6) * exitDir.y };
+    const entryLine = `M${START.x},${START.y} L${entryEdge.x.toFixed(1)},${entryEdge.y.toFixed(1)}`;
+    const exitLine = `M${exitEdge.x.toFixed(1)},${exitEdge.y.toFixed(1)} L${backShaft.x.toFixed(1)},${backShaft.y.toFixed(1)}`;
+    return entryLine + ' ' + exitLine + ' ' + chevronAt(tip, exitDir);
+  }
+
   function setManeuverShape(kind){
-    navPath.setAttribute('d', maneuverShapes[kind] || maneuverShapes.straight);
+    let d;
+    if(kind && kind.indexOf('roundabout') === 0){
+      const exitNum = parseInt(kind.replace('roundabout',''), 10) || 3;
+      navRing.classList.remove('hidden');
+      navExitLabel.textContent = exitNum + 'ª uscita';
+      navExitLabel.classList.remove('hidden');
+      d = roundaboutArrow(exitNum);
+    } else {
+      navRing.classList.add('hidden');
+      navExitLabel.classList.add('hidden');
+      d = maneuverShapes[kind] || maneuverShapes.straight;
+    }
+    navShaft.setAttribute('d', d);
   }
   setManeuverShape('straight');
+
+  // --- Anteprima di tutte le frecce (nessun GPS richiesto) ---
+  let previewIndex = -1;
+  let previewActive = false;
+  previewBtn.addEventListener('click', ()=>{
+    previewActive = true;
+    previewIndex = (previewIndex + 1) % maneuverOrder.length;
+    const kind = maneuverOrder[previewIndex];
+    setManeuverShape(kind);
+    previewLabel.textContent = maneuverLabels[kind];
+    previewLabel.classList.remove('hidden');
+    navIdleHint.classList.add('hidden');
+  });
 
   // --- Specchio ---
   let mirrored = true;
@@ -370,7 +487,6 @@
 
   function startTracking(){
     if(!('geolocation' in navigator)){
-      statusText.textContent = 'GPS non supportato';
       statusDot.className = 'dot bad';
       return;
     }
@@ -403,8 +519,16 @@
     const type = step.maneuver.type;
     const modifier = step.maneuver.modifier || '';
     if(type === 'arrive') return null;
-    if(type === 'roundabout' || type === 'rotary') return 'straight';
+    if(type === 'roundabout' || type === 'rotary'){
+      let exitNum = step.maneuver.exit || 1;
+      if(exitNum > 5) exitNum = 5;
+      return 'roundabout' + exitNum;
+    }
     if(/uturn/.test(modifier)) return 'uturn';
+    if(modifier === 'sharp left') return 'sharp_left';
+    if(modifier === 'sharp right') return 'sharp_right';
+    if(modifier === 'slight left') return 'slight_left';
+    if(modifier === 'slight right') return 'slight_right';
     if(/left/.test(modifier)) return 'left';
     if(/right/.test(modifier)) return 'right';
     return 'straight';
@@ -457,6 +581,8 @@
       routeSteps = steps;
       stepIndex = 0;
       navActive = true;
+      previewActive = false;
+      previewLabel.classList.add('hidden');
       addressOverlay.classList.add('hidden');
       navPanelEl.classList.remove('hidden');
       navMeters.classList.remove('hidden');
@@ -482,6 +608,7 @@
   });
 
   function updateNavigation(){
+    if(previewActive) return;
     if(!navActive || !currentCoords || stepIndex >= routeSteps.length) return;
     const step = routeSteps[stepIndex];
     const dist = haversine(currentCoords.lat, currentCoords.lon, step.lat, step.lon);
