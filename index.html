@@ -4,31 +4,21 @@
 <meta charset="UTF-8">
 <title>Tachimetro</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="claude:search" content="Tachimetro GPS che mostra la velocità attuale in km/h o mph usando il GPS del telefono, con un quadrante circolare stile sportivo minimale e font di sistema Apple. Mostra anche velocità massima raggiunta e precisione del segnale GPS. Simile a un contachilometri digitale per auto o moto.">
+<meta name="claude:search" content="Tachimetro GPS con navigatore essenziale per auto in modalità HUD orizzontale: a destra la velocità in km/h in grande, a sinistra una freccia rosso scuro che indica solo se svoltare a destra, sinistra o proseguire dritto e tra quanti metri, senza nomi di vie, tempi o distanza totale. Si inserisce un indirizzo di destinazione e il percorso viene calcolato con un servizio di instradamento OpenStreetMap/OSRM. Pensato per essere riflesso sul parabrezza (modalità specchio), con font di sistema Apple.">
 <style>
   :root{
     --bg:#000000;
-    --surface:#111113;
-    --ring-track:#2a2a2e;
     --accent:rgb(123,23,20);
-    --accent-glow:rgba(123,23,20,0.45);
+    --accent-glow:rgba(123,23,20,0.55);
     --text:#f5f5f7;
-    --text-dim:#8e8e93;
+    --text-dim:#6e6e73;
     --green:#30d158;
     color-scheme: dark;
-  }
-  @media (prefers-color-scheme: light){
-    :root:not([data-theme="dark"]){
-      --bg:#f2f2f7;
-      --surface:#ffffff;
-      --ring-track:#e5e5ea;
-      --text:#1c1c1e;
-      --text-dim:#6e6e73;
-    }
   }
   *{box-sizing:border-box;}
   html,body{
     height:100%;
+    width:100%;
     margin:0;
     background:var(--bg);
     color:var(--text);
@@ -36,153 +26,149 @@
     overflow:hidden;
     -webkit-user-select:none;
     user-select:none;
+    position:fixed;
+    inset:0;
   }
-  :root{
-    padding-top: env(safe-area-inset-top,0px);
-    padding-bottom: env(safe-area-inset-bottom,0px);
+
+  .rotate-wrapper{
+    position:absolute;
+    top:0; left:0;
+    width:100vw;
+    height:100vh;
   }
+  @media screen and (orientation: portrait){
+    .rotate-wrapper{
+      width:100vh;
+      height:100vw;
+      transform-origin:top left;
+      transform:rotate(90deg) translateY(-100%);
+    }
+  }
+
   .app{
+    width:100%;
     height:100%;
+    display:flex;
+    flex-direction:row;
+    align-items:stretch;
+    transition:transform .2s ease;
+    padding: env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
+  }
+
+  .nav-panel{
+    flex:0 0 42%;
     display:flex;
     flex-direction:column;
     align-items:center;
-    justify-content:space-between;
-    padding:24px 20px calc(24px + env(safe-area-inset-bottom,0px));
+    justify-content:center;
+    position:relative;
+    gap:4px;
   }
-  .topbar{
-    width:100%;
-    display:flex;
-    justify-content:space-between;
-    align-items:center;
-    padding-top:4px;
+  .nav-panel svg{
+    width:58%;
+    height:58%;
+    max-width:230px;
+    max-height:230px;
   }
-  .unit-toggle{
-    display:flex;
-    background:var(--surface);
-    border-radius:20px;
-    padding:4px;
-    gap:2px;
-    border:1px solid rgba(255,255,255,0.08);
+  .nav-path{
+    fill:none;
+    stroke:var(--accent);
+    stroke-width:20;
+    stroke-linecap:round;
+    stroke-linejoin:round;
+    filter:drop-shadow(0 0 14px var(--accent-glow));
   }
-  .unit-toggle button{
-    border:none;
-    background:transparent;
+  .nav-meters{
+    font-size:min(4.5vw,5.5vh);
+    font-weight:700;
+    letter-spacing:-1px;
+    font-variant-numeric:tabular-nums;
+    color:var(--text);
+  }
+  .nav-idle-hint{
+    font-size:min(2.2vw,2.6vh);
     color:var(--text-dim);
-    font-family:inherit;
-    font-size:13px;
-    font-weight:600;
-    padding:7px 14px;
-    border-radius:16px;
-    transition:all .2s ease;
+    font-weight:500;
+    text-align:center;
+    padding:0 10px;
   }
-  .unit-toggle button.active{
-    background:var(--accent);
-    color:#fff;
-  }
-  .status{
+
+  .speed-panel{
+    flex:1;
     display:flex;
+    flex-direction:column;
     align-items:center;
+    justify-content:center;
     gap:6px;
-    font-size:12px;
+  }
+  .speed{
+    font-size:min(26vw, 34vh);
+    font-weight:700;
+    letter-spacing:-3px;
+    font-variant-numeric:tabular-nums;
+    line-height:1;
+  }
+  .unit-label{
+    font-size:min(3.2vw, 4vh);
+    font-weight:600;
+    color:var(--text-dim);
+    letter-spacing:2px;
+    text-transform:uppercase;
+  }
+  .accuracy{
+    font-size:min(2vw,2.4vh);
     color:var(--text-dim);
     font-weight:500;
   }
+
+  .status{
+    position:absolute;
+    top:calc(env(safe-area-inset-top,0px) + 10px);
+    left:12px;
+    display:flex;
+    align-items:center;
+    gap:6px;
+    font-size:11px;
+    color:var(--text-dim);
+    font-weight:500;
+    z-index:5;
+  }
   .dot{
-    width:8px;height:8px;border-radius:50%;
+    width:7px;height:7px;border-radius:50%;
     background:var(--text-dim);
     transition:background .3s ease;
   }
   .dot.ok{background:var(--green); box-shadow:0 0 6px var(--green);}
   .dot.bad{background:var(--accent); box-shadow:0 0 6px var(--accent);}
 
-  .gauge-wrap{
-    position:relative;
-    width:min(82vw, 340px);
-    height:min(82vw, 340px);
-    display:flex;
-    align-items:center;
-    justify-content:center;
-  }
-  svg{width:100%;height:100%;transform:rotate(-90deg);}
-  .track{
-    fill:none;
-    stroke:var(--ring-track);
-    stroke-width:14;
-    stroke-linecap:round;
-  }
-  .fill{
-    fill:none;
-    stroke:var(--accent);
-    stroke-width:14;
-    stroke-linecap:round;
-    filter:drop-shadow(0 0 10px var(--accent-glow));
-    transition:stroke-dasharray .35s cubic-bezier(.4,0,.2,1);
-  }
-  .center{
+  .mirror-btn{
     position:absolute;
-    display:flex;
-    flex-direction:column;
-    align-items:center;
-    gap:4px;
-  }
-  .speed{
-    font-size:min(20vw, 84px);
-    font-weight:700;
-    letter-spacing:-2px;
-    font-variant-numeric:tabular-nums;
-    line-height:1;
-  }
-  .unit-label{
-    font-size:16px;
-    font-weight:600;
+    top:calc(env(safe-area-inset-top,0px) + 8px);
+    right:10px;
+    background:rgba(255,255,255,0.08);
+    border:1px solid rgba(255,255,255,0.1);
     color:var(--text-dim);
-    letter-spacing:1px;
-    text-transform:uppercase;
-  }
-  .accuracy{
-    margin-top:10px;
-    font-size:12px;
-    color:var(--text-dim);
-    font-weight:500;
-  }
-
-  .stats{
-    width:100%;
-    display:flex;
-    gap:12px;
-  }
-  .stat-card{
-    flex:1;
-    background:var(--surface);
-    border-radius:18px;
-    padding:14px 16px;
-    border:1px solid rgba(255,255,255,0.08);
-  }
-  .stat-label{
-    font-size:11px;
-    font-weight:600;
-    color:var(--text-dim);
-    text-transform:uppercase;
-    letter-spacing:0.5px;
-    margin-bottom:4px;
-  }
-  .stat-value{
-    font-size:22px;
-    font-weight:700;
-    font-variant-numeric:tabular-nums;
-  }
-  .reset-btn{
-    background:none;
-    border:none;
-    color:var(--accent);
     font-family:inherit;
-    font-size:13px;
-    font-weight:600;
-    margin-top:6px;
-    padding:0;
+    font-size:14px;
+    width:30px;height:30px;
+    border-radius:15px;
+    z-index:5;
+  }
+  .cancel-nav-btn{
+    position:absolute;
+    bottom:calc(env(safe-area-inset-bottom,0px) + 8px);
+    left:12px;
+    background:rgba(255,255,255,0.08);
+    border:1px solid rgba(255,255,255,0.1);
+    color:var(--text-dim);
+    font-family:inherit;
+    font-size:11px;
+    padding:6px 12px;
+    border-radius:12px;
+    z-index:5;
   }
 
-  .permission-overlay{
+  .overlay{
     position:fixed;
     inset:0;
     background:var(--bg);
@@ -190,100 +176,141 @@
     flex-direction:column;
     align-items:center;
     justify-content:center;
-    gap:20px;
-    padding:40px;
+    gap:16px;
+    padding:30px;
     text-align:center;
     z-index:10;
   }
-  .permission-overlay h2{
-    font-size:22px;
-    font-weight:700;
-    margin:0;
+  .overlay h2{ font-size:20px; font-weight:700; margin:0; }
+  .overlay p{ color:var(--text-dim); font-size:13px; max-width:280px; margin:0; line-height:1.4; }
+  .overlay button{
+    background:var(--accent); color:#fff; border:none; font-family:inherit;
+    font-size:15px; font-weight:600; padding:12px 28px; border-radius:24px; margin-top:4px;
   }
-  .permission-overlay p{
-    color:var(--text-dim);
-    font-size:14px;
-    max-width:280px;
-    margin:0;
-    line-height:1.4;
+  .overlay button.secondary{
+    background:transparent; color:var(--text-dim); font-size:13px; padding:8px 16px; margin-top:0;
   }
-  .permission-overlay button{
-    background:var(--accent);
-    color:#fff;
-    border:none;
+  .overlay input[type="text"]{
+    width:min(70vw, 320px);
     font-family:inherit;
     font-size:16px;
-    font-weight:600;
-    padding:14px 32px;
-    border-radius:28px;
-    margin-top:8px;
+    padding:12px 16px;
+    border-radius:14px;
+    border:1px solid rgba(255,255,255,0.15);
+    background:rgba(255,255,255,0.06);
+    color:var(--text);
+    outline:none;
+    text-align:center;
+  }
+  .overlay .error-text{
+    color:var(--accent);
+    font-size:12px;
+    min-height:14px;
   }
   .hidden{display:none !important;}
 </style>
 </head>
 <body>
-<div class="app" id="app">
-  <div class="topbar">
-    <div></div>
+<div class="rotate-wrapper" id="rotateWrapper">
+
+  <div class="overlay" id="permOverlay">
+    <h2>Tachimetro GPS</h2>
+    <p>Consenti l'accesso alla posizione per misurare la velocità in tempo reale.</p>
+    <button id="startBtn">Avvia</button>
+  </div>
+
+  <div class="overlay hidden" id="addressOverlay">
+    <h2>Dove vuoi andare?</h2>
+    <p>Inserisci una via o un indirizzo. Riceverai solo indicazioni destra/sinistra/dritto e i metri mancanti.</p>
+    <input type="text" id="addressInput" placeholder="Es. Via Roma 10, Milano" autocapitalize="words" autocomplete="off" autocorrect="off">
+    <button id="routeBtn">Calcola percorso</button>
+    <div class="error-text" id="addressError"></div>
+    <button class="secondary" id="skipRouteBtn">Usa solo tachimetro</button>
+  </div>
+
+  <div class="app" id="app">
     <div class="status">
       <span class="dot" id="statusDot"></span>
       <span id="statusText">In attesa</span>
     </div>
-  </div>
-  <button id="mirrorBtn" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 16px);right:16px;background:var(--surface);border:1px solid rgba(255,255,255,0.08);color:var(--text-dim);font-family:inherit;font-size:16px;width:36px;height:36px;border-radius:18px;z-index:5;">⇋</button>
+    <button class="mirror-btn" id="mirrorBtn">⇋</button>
+    <button class="cancel-nav-btn hidden" id="cancelNavBtn">annulla percorso</button>
 
-  <div class="gauge-wrap">
-    <svg viewBox="0 0 200 200">
-      <circle class="track" cx="100" cy="100" r="85" stroke-dasharray="400.6 133.47" stroke-dashoffset="100.15"/>
-      <circle class="fill" id="fillRing" cx="100" cy="100" r="85" stroke-dasharray="0 1000" stroke-dashoffset="100.15"/>
-    </svg>
-    <div class="center">
+    <div class="nav-panel">
+      <svg id="navSvg" viewBox="0 0 200 200">
+        <path class="nav-path" id="navPath" d=""/>
+      </svg>
+      <div class="nav-meters hidden" id="navMeters">—</div>
+      <div class="nav-idle-hint" id="navIdleHint">nessun percorso attivo</div>
+    </div>
+
+    <div class="speed-panel">
       <div class="speed" id="speedValue">0</div>
-      <div class="unit-label" id="unitLabel">km/h</div>
+      <div class="unit-label">KMH</div>
       <div class="accuracy" id="accuracyText">—</div>
     </div>
   </div>
 
 </div>
 
-<div class="permission-overlay" id="permOverlay">
-  <h2>Tachimetro GPS</h2>
-  <p>Consenti l'accesso alla posizione per misurare la velocità in tempo reale.</p>
-  <button id="startBtn">Avvia</button>
-</div>
-
 <script>
 (function(){
-  const unit = 'kmh';
   let watchId = null;
   let lastPos = null;
   let smoothedKmh = 0;
+  let currentCoords = null; // {lat, lon}
 
   const speedValue = document.getElementById('speedValue');
-  const unitLabel = document.getElementById('unitLabel');
   const accuracyText = document.getElementById('accuracyText');
-  const fillRing = document.getElementById('fillRing');
   const statusDot = document.getElementById('statusDot');
   const statusText = document.getElementById('statusText');
   const permOverlay = document.getElementById('permOverlay');
+  const addressOverlay = document.getElementById('addressOverlay');
+  const addressInput = document.getElementById('addressInput');
+  const addressError = document.getElementById('addressError');
+  const routeBtn = document.getElementById('routeBtn');
+  const skipRouteBtn = document.getElementById('skipRouteBtn');
   const startBtn = document.getElementById('startBtn');
+  const navPath = document.getElementById('navPath');
+  const navMeters = document.getElementById('navMeters');
+  const navIdleHint = document.getElementById('navIdleHint');
+  const cancelNavBtn = document.getElementById('cancelNavBtn');
+  const mirrorBtn = document.getElementById('mirrorBtn');
+  const app = document.getElementById('app');
 
-  const ARC_LEN = 400.6;
-  const MAX_SCALE_KMH = 200; // gauge full scale
-
-  function convert(kmh){
-    return unit === 'kmh' ? kmh : kmh * 0.621371;
+  // --- Frecce di direzione, tratto morbido con linecap/linejoin arrotondati ---
+  const maneuverShapes = {
+    straight: "M100,180 C100,140 100,95 100,55 M72,82 L100,48 L128,82",
+    left:     "M168,178 C168,120 160,70 108,58 C102,56 96,55 90,55 M118,28 L84,55 L116,82",
+    right:    "M32,178 C32,120 40,70 92,58 C98,56 104,55 110,55 M82,28 L116,55 L84,82",
+    uturn:    "M62,178 C62,110 62,50 100,50 C138,50 138,110 138,130 M105,105 L130,133 L155,105"
+  };
+  function setManeuverShape(kind){
+    navPath.setAttribute('d', maneuverShapes[kind] || maneuverShapes.straight);
   }
+  setManeuverShape('straight');
 
-  unitLabel.textContent = unit;
+  // --- Specchio ---
+  let mirrored = true;
+  app.style.transform = 'scaleX(-1)';
+  mirrorBtn.addEventListener('click', (e)=>{
+    e.stopPropagation();
+    mirrored = !mirrored;
+    app.style.transform = mirrored ? 'scaleX(-1)' : 'none';
+  });
 
   function render(kmh){
-    const displaySpeed = convert(kmh);
-    speedValue.textContent = Math.round(displaySpeed);
+    speedValue.textContent = Math.round(kmh);
+  }
 
-    const scale = unit==='kmh' ? MAX_SCALE_KMH : MAX_SCALE_KMH*0.621371;
-    const pct = Math.max(0, Math.min(1, displaySpeed/scale));
-    fillRing.style.strokeDasharray = (pct*ARC_LEN) + ' 1000';
+  function haversine(lat1, lon1, lat2, lon2){
+    const R = 6371000;
+    const toRad = d => d * Math.PI/180;
+    const dLat = toRad(lat2-lat1);
+    const dLon = toRad(lon2-lon1);
+    const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+    const c = 2*Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    return R * c;
   }
 
   function onPosition(pos){
@@ -291,6 +318,7 @@
     statusText.textContent = 'GPS attivo';
     const now = pos.timestamp;
     const acc = pos.coords.accuracy;
+    currentCoords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
     let kmh;
     let nativeSpeed = pos.coords.speed;
 
@@ -308,12 +336,10 @@
       kmh = 0;
     }
 
-    // ignora letture troppo imprecise per evitare scatti
     if(acc && acc > 30){
       accuracyText.textContent = '±' + Math.round(acc) + ' m — segnale debole';
     } else {
       accuracyText.textContent = acc ? ('±' + Math.round(acc) + ' m') : '—';
-      // media mobile esponenziale per ridurre il rumore GPS mantenendo reattività
       const alpha = kmh > smoothedKmh ? 0.5 : 0.3;
       smoothedKmh = smoothedKmh + alpha * (kmh - smoothedKmh);
       if(smoothedKmh < 1) smoothedKmh = Math.max(0, smoothedKmh);
@@ -321,16 +347,7 @@
 
     lastPos = { lat: pos.coords.latitude, lon: pos.coords.longitude, timestamp: now };
     render(smoothedKmh);
-  }
-
-  function haversine(lat1, lon1, lat2, lon2){
-    const R = 6371000;
-    const toRad = d => d * Math.PI/180;
-    const dLat = toRad(lat2-lat1);
-    const dLon = toRad(lon2-lon1);
-    const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
-    const c = 2*Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-    return R * c;
+    updateNavigation();
   }
 
   function onError(err){
@@ -351,6 +368,8 @@
       return;
     }
     permOverlay.classList.add('hidden');
+    addressOverlay.classList.remove('hidden');
+    addressInput.focus();
     statusText.textContent = 'Ricerca segnale…';
     watchId = navigator.geolocation.watchPosition(onPosition, onError, {
       enableHighAccuracy: true,
@@ -358,17 +377,118 @@
       timeout: 15000
     });
   }
-
   startBtn.addEventListener('click', startTracking);
-  render(0);
 
-  const mirrorBtn = document.getElementById('mirrorBtn');
-  let mirrored = true;
-  document.getElementById('app').style.transform = 'scaleX(-1)';
-  mirrorBtn.addEventListener('click', ()=>{
-    mirrored = !mirrored;
-    document.getElementById('app').style.transform = mirrored ? 'scaleX(-1)' : 'none';
+  skipRouteBtn.addEventListener('click', ()=>{
+    addressOverlay.classList.add('hidden');
   });
+
+  // --- Navigazione: geocodifica (Nominatim) + instradamento (OSRM) ---
+  let routeSteps = []; // [{location:[lon,lat], maneuverKind:'left'|'right'|'straight'|'uturn'}]
+  let stepIndex = 0;
+  let navActive = false;
+
+  function mapManeuver(step){
+    const type = step.maneuver.type;
+    const modifier = step.maneuver.modifier || '';
+    if(type === 'arrive') return null;
+    if(type === 'roundabout' || type === 'rotary') return 'straight';
+    if(/uturn/.test(modifier)) return 'uturn';
+    if(/left/.test(modifier)) return 'left';
+    if(/right/.test(modifier)) return 'right';
+    return 'straight';
+  }
+
+  async function geocode(address){
+    const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(address)
+      + (currentCoords ? ('&viewbox=' + (currentCoords.lon-0.3) + ',' + (currentCoords.lat+0.3) + ',' + (currentCoords.lon+0.3) + ',' + (currentCoords.lat-0.3) + '&bounded=0') : '');
+    const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+    if(!res.ok) throw new Error('geocode_failed');
+    const data = await res.json();
+    if(!data || !data.length) throw new Error('not_found');
+    return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
+  }
+
+  async function fetchRoute(from, to){
+    const url = `https://router.project-osrm.org/route/v1/driving/${from.lon},${from.lat};${to.lon},${to.lat}?steps=true&overview=false&geometries=geojson`;
+    const res = await fetch(url);
+    if(!res.ok) throw new Error('route_failed');
+    const data = await res.json();
+    if(!data.routes || !data.routes.length) throw new Error('no_route');
+    const legs = data.routes[0].legs;
+    const steps = [];
+    legs.forEach(leg=>{
+      leg.steps.forEach(step=>{
+        const kind = mapManeuver(step);
+        if(kind){
+          steps.push({
+            lat: step.maneuver.location[1],
+            lon: step.maneuver.location[0],
+            kind: kind
+          });
+        }
+      });
+    });
+    return steps;
+  }
+
+  routeBtn.addEventListener('click', async ()=>{
+    const address = addressInput.value.trim();
+    if(!address){ addressError.textContent = 'Inserisci un indirizzo.'; return; }
+    if(!currentCoords){ addressError.textContent = 'In attesa del segnale GPS…'; return; }
+    addressError.textContent = '';
+    routeBtn.disabled = true;
+    routeBtn.textContent = 'Calcolo…';
+    try{
+      const dest = await geocode(address);
+      const steps = await fetchRoute(currentCoords, dest);
+      if(!steps.length) throw new Error('no_steps');
+      routeSteps = steps;
+      stepIndex = 0;
+      navActive = true;
+      addressOverlay.classList.add('hidden');
+      navMeters.classList.remove('hidden');
+      navIdleHint.classList.add('hidden');
+      cancelNavBtn.classList.remove('hidden');
+      updateNavigation();
+    } catch(e){
+      addressError.textContent = 'Indirizzo non trovato o servizio non raggiungibile. Verifica la connessione e riprova.';
+    } finally {
+      routeBtn.disabled = false;
+      routeBtn.textContent = 'Calcola percorso';
+    }
+  });
+
+  cancelNavBtn.addEventListener('click', ()=>{
+    navActive = false;
+    routeSteps = [];
+    stepIndex = 0;
+    navMeters.classList.add('hidden');
+    navIdleHint.classList.remove('hidden');
+    cancelNavBtn.classList.add('hidden');
+    setManeuverShape('straight');
+  });
+
+  function updateNavigation(){
+    if(!navActive || !currentCoords || stepIndex >= routeSteps.length) return;
+    const step = routeSteps[stepIndex];
+    const dist = haversine(currentCoords.lat, currentCoords.lon, step.lat, step.lon);
+
+    if(dist < 20 && stepIndex < routeSteps.length - 1){
+      stepIndex++;
+      updateNavigation();
+      return;
+    }
+    if(dist < 20 && stepIndex === routeSteps.length - 1){
+      navMeters.textContent = 'arrivo';
+      setManeuverShape('straight');
+      return;
+    }
+
+    setManeuverShape(step.kind);
+    const m = Math.round(dist);
+    navMeters.textContent = (m < 150 ? m : Math.round(m/10)*10) + ' m';
+  }
 })();
 </script>
 </body>
